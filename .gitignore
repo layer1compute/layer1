@@ -8,3 +8,6 @@ node_modules/
 .DS_Store
 subnet/worker/public/
 site/index.html
+site/llms.txt
+site/llms-full.txt
+site/essay.md

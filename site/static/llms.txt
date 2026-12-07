@@ -1,0 +1,22 @@
+# Layer 1
+
+> Layer 1 is a Bittensor subnet, the physical layer of Bittensor. It commits to long-term offtakes of GPU capacity that participants own and operate, and distributes that capacity up into the network, so Bittensor's compute spend builds equity in physical infrastructure instead of leaving the ecosystem. Tagline: "Turn GPU spend into equity."
+
+How it works:
+- Miners own and operate GPU servers (or provide them as a managed service). The subnet offtakes their capacity on 12-60 month contracts denominated in US dollars and paid in alpha from miner emission.
+- One validator (Null consensus) sets weights so each contract's outstanding balance is paid down over about a day; the treasury receives the remainder.
+- Hardware and services listed on the site (illustrative pricing): B300 server (8 GPUs) about $530k; GB300 NVL72 rack (72 GPUs) about $6M; managed service (colocation, network, operations) $1 per GPU-hour.
+- Every contract, expense, gamma purchase, alpha burn, weight and epoch is published on the public ledger.
+
+## Pages
+- [Home](https://layer1compute.com/): the offer and the thesis (problem, market, mechanism, worked example, participants, alpha, limits).
+- [Ledger](https://layer1compute.com/ledger): gamma purchased, alpha burned, contracts, expenses, current weights, epochs and the validator log.
+
+## Data
+- [Ledger API](https://layer1compute.com/api/ledger): public JSON, refreshed by the validator every few minutes. Fields include `obligations` (contracts and expenses with stage, payees, accrued, paid, owed), `weights` (role, hotkey, u16 weight), `inputs` (moving alpha price, TAO/USD, miner emission per day), `reports` (per-epoch records), `gamma_purchases`, `burns` and `validator_runs`.
+
+## Source
+- [GitHub](https://github.com/layer1compute/layer1)
+
+## Contact
+- The Layer 1 channel in the Bittensor Discord.

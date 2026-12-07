@@ -6,8 +6,7 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [
-    { "pattern": "layer1compute.com", "custom_domain": true },
-    { "pattern": "www.layer1compute.com", "custom_domain": true }
+    { "pattern": "layer1compute.com", "custom_domain": true }
   ],
   "observability": { "enabled": true },
   "triggers": { "crons": ["*/5 * * * *"] },
@@ -15,6 +14,7 @@
     "directory": "./public",
     "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page",
     "run_worker_first": ["/api/*"]
   },
   "d1_databases": [
