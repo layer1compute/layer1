@@ -1,12 +1,14 @@
 // Pure ledger and weight math. No I/O, so it is unit-tested directly.
 //
-// Model: every obligation is a USD amount owed to a hotkey.
-//   contract: accrues usd_monthly continuously from start_date to end_date.
+// Model: every obligation is a USD amount owed under one record.
+//   contract: accrues usd_monthly continuously from start_date to end_date. It is paid to
+//             one or more payee hotkeys, each with a share of the contract.
 //   expense:  usd_amount owed in full from its date; always paid to the expense hotkey.
-// Each epoch the validator reports the alpha each hotkey received and the price it was
-// worth, so "delivered USD" is measured at delivery time. Owed = accrued - delivered.
-// Weights pay owed back over CATCHUP_DAYS, contracts first, then expenses; the treasury
-// takes whatever is left. Price moves self-correct: a cheaper alpha raises the weight.
+// Each epoch the validator records the alpha each hotkey received and credits it to an
+// obligation at that epoch's price, so payments are tracked per obligation, not per hotkey.
+// Owed = accrued - paid. Weights pay owed back over CATCHUP_DAYS, contracts first, then
+// expenses; the treasury takes whatever is left. Price moves self-correct: a cheaper alpha
+// raises the weight.
 
 export const DAY_MS = 86_400_000;
 export const MONTH_DAYS = 30.4375; // 365.25 / 12
@@ -37,10 +39,41 @@ export interface Inputs {
   tao_usd: number;
 }
 
-export interface HotkeyDelivered {
+/** A hotkey paid under an obligation. Shares are relative (60/40 and 3/2 mean the same). */
+export interface Payee {
+  obligation_id: number;
+  hotkey: string;
+  share: number;
+}
+
+/** Total paid to one hotkey under one obligation. obligation_id 0 = not tied to any. */
+export interface Delivered {
+  obligation_id: number;
   hotkey: string;
   usd: number;
   alpha: number;
+}
+
+/** What one payee should still receive under one obligation. */
+export interface Claim {
+  obligation_id: number;
+  kind: Kind;
+  hotkey: string;
+  want_usd: number;
+}
+
+export interface PayeeStanding {
+  hotkey: string;
+  share: number; // normalised, sums to 1 across the obligation's payees
+  paid: number;
+  owed: number;
+}
+
+export interface Standing {
+  accrued: number;
+  paid: number; // everything ever paid under this obligation, to any hotkey
+  owed: number; // accrued - paid; negative when over-paid
+  payees: PayeeStanding[];
 }
 
 export interface WeightRow {
@@ -72,47 +105,109 @@ export function budgetUsdPerDay(i: Inputs): number {
   return i.miner_alpha_per_day * priceUsd(i);
 }
 
-/** Owed USD per hotkey (can be negative if over-delivered). */
-export function owedByHotkey(
+/**
+ * Where every obligation stands, and what each payee should still receive.
+ *
+ * A payee's claim is its share of what has accrued, less what that hotkey has been paid
+ * under this obligation. Claims are then capped so they never add up to more than the
+ * obligation as a whole is owed. The cap is what makes payee changes safe: payments made
+ * to a hotkey that has since been replaced or removed still count against the contract.
+ */
+export function standing(
   obligations: Obligation[],
-  delivered: HotkeyDelivered[],
+  payees: Payee[],
+  delivered: Delivered[],
   nowMs: number,
-): Map<string, { kind: Kind; owed: number; accrued: number; delivered: number }> {
-  const out = new Map<string, { kind: Kind; owed: number; accrued: number; delivered: number }>();
+): { claims: Claim[]; byObligation: Map<number, Standing> } {
+  const claims: Claim[] = [];
+  const byObligation = new Map<number, Standing>();
   for (const o of obligations) {
+    const acc = accrued(o, nowMs);
+    const mine = delivered.filter((d) => d.obligation_id === o.id);
+    const paid = mine.reduce((s, d) => s + d.usd, 0);
+    const owed = acc - paid;
+    let ps = payees.filter((p) => p.obligation_id === o.id && p.share > 0);
+    if (!ps.length) ps = [{ obligation_id: o.id, hotkey: o.hotkey, share: 1 }];
+    const shareSum = ps.reduce((s, p) => s + p.share, 0);
+    const rows = ps.map((p) => {
+      const share = p.share / shareSum;
+      const paidTo = mine.filter((d) => d.hotkey === p.hotkey).reduce((s, d) => s + d.usd, 0);
+      return { hotkey: p.hotkey, share, paid: paidTo, raw: Math.max(0, share * acc - paidTo) };
+    });
+    const rawSum = rows.reduce((s, r) => s + r.raw, 0);
+    const scale = owed <= 0 || rawSum <= 0 ? 0 : Math.min(1, owed / rawSum);
+    byObligation.set(o.id, {
+      accrued: acc,
+      paid,
+      owed,
+      payees: rows.map((r) => ({ hotkey: r.hotkey, share: r.share, paid: r.paid, owed: r.raw * scale })),
+    });
     if (o.status !== "active") continue;
-    const cur = out.get(o.hotkey) ?? { kind: o.kind, owed: 0, accrued: 0, delivered: 0 };
-    cur.accrued += accrued(o, nowMs);
-    out.set(o.hotkey, cur);
+    for (const r of rows) claims.push({ obligation_id: o.id, kind: o.kind, hotkey: r.hotkey, want_usd: r.raw * scale });
   }
-  for (const d of delivered) {
-    const cur = out.get(d.hotkey);
-    if (cur) cur.delivered += d.usd;
-  }
-  for (const v of out.values()) v.owed = v.accrued - v.delivered;
-  return out;
+  return { claims, byObligation };
+}
+
+/**
+ * Split what a hotkey received in one epoch across the obligations it is paid under, in
+ * proportion to what each still wants. With nothing wanted it goes to the hotkey's first
+ * obligation; a hotkey that is no longer a payee is credited to `lastObligationId` (the
+ * obligation it was last paid under), so a payment in flight during a payee change still
+ * counts against the right contract. 0 = not tied to any obligation (the treasury).
+ */
+export function splitDelivery(hotkey: string, claims: Claim[], lastObligationId = 0): Array<{ obligation_id: number; frac: number }> {
+  const mine = claims.filter((c) => c.hotkey === hotkey);
+  if (!mine.length) return [{ obligation_id: lastObligationId, frac: 1 }];
+  const total = mine.reduce((s, c) => s + c.want_usd, 0);
+  if (total <= 0) return [{ obligation_id: Math.min(...mine.map((c) => c.obligation_id)), frac: 1 }];
+  const out = new Map<number, number>();
+  for (const c of mine) if (c.want_usd > 0) out.set(c.obligation_id, (out.get(c.obligation_id) ?? 0) + c.want_usd / total);
+  return [...out].map(([obligation_id, frac]) => ({ obligation_id, frac }));
+}
+
+/**
+ * Miner incentive per UID, in the units of `emission`.
+ *
+ * The chain's per-UID emission is incentive plus validator dividends. A UID without a
+ * validator permit earns no dividends, so its emission is its incentive exactly. A UID
+ * with a permit is not measured by subtraction (the dividend records don't cover every
+ * kind of dividend); it gets its part of the chain's incentive vector, scaled from the
+ * UIDs measured directly.
+ */
+export function minerIncentive(emission: number[], permit: boolean[], incentiveShare: number[]): number[] {
+  let measured = 0, measuredShare = 0;
+  emission.forEach((e, uid) => {
+    if (!permit[uid]) { measured += e; measuredShare += incentiveShare[uid] ?? 0; }
+  });
+  return emission.map((e, uid) => {
+    if (!permit[uid]) return e;
+    const share = incentiveShare[uid] ?? 0;
+    return share > 0 && measuredShare > 0 ? (measured * share) / measuredShare : 0;
+  });
 }
 
 export function computeWeights(args: {
   obligations: Obligation[];
-  delivered: HotkeyDelivered[];
+  payees: Payee[];
+  delivered: Delivered[];
   inputs: Inputs | null;
   treasuryHotkey: string;
   nowMs: number;
   catchupDays: number;
 }): { rows: WeightRow[]; budget_usd_day: number } {
-  const { obligations, delivered, inputs, treasuryHotkey, nowMs, catchupDays } = args;
-  const owed = owedByHotkey(obligations, delivered, nowMs);
+  const { obligations, payees, delivered, inputs, treasuryHotkey, nowMs, catchupDays } = args;
+  const { claims } = standing(obligations, payees, delivered, nowMs);
   const budget = inputs ? budgetUsdPerDay(inputs) : 0;
 
-  const want = (kind: Kind) =>
-    [...owed.entries()]
-      .filter(([hk, v]) => v.kind === kind && hk !== treasuryHotkey)
-      .map(([hotkey, v]) => ({
-        hotkey,
-        owed: v.owed,
-        frac: budget > 0 ? Math.max(0, v.owed) / catchupDays / budget : 0,
-      }));
+  // One row per hotkey per tier: a hotkey paid under several obligations gets the sum.
+  const want = (kind: Kind) => {
+    const by = new Map<string, number>();
+    for (const c of claims) {
+      if (c.kind !== kind || c.hotkey === treasuryHotkey) continue;
+      by.set(c.hotkey, (by.get(c.hotkey) ?? 0) + c.want_usd);
+    }
+    return [...by].map(([hotkey, owed]) => ({ hotkey, owed, frac: budget > 0 ? owed / catchupDays / budget : 0 }));
+  };
 
   const tiers: Array<{ kind: Kind; rows: ReturnType<typeof want> }> = [
     { kind: "contract", rows: want("contract") },
@@ -145,28 +240,6 @@ export function computeWeights(args: {
     u16: U16_MAX - used,
   });
   return { rows: rows.filter((r) => r.u16 > 0), budget_usd_day: budget };
-}
-
-/** Spread a hotkey's delivered USD over its obligations, oldest first, for display. */
-export function allocateFifo(
-  obligations: Obligation[],
-  delivered: HotkeyDelivered[],
-  nowMs: number,
-): Map<number, { accrued: number; paid: number; owed: number }> {
-  const pool = new Map<string, number>();
-  for (const d of delivered) pool.set(d.hotkey, (pool.get(d.hotkey) ?? 0) + d.usd);
-  const out = new Map<number, { accrued: number; paid: number; owed: number }>();
-  const active = obligations
-    .filter((o) => o.status === "active")
-    .sort((a, b) => (a.start_date ?? "9999").localeCompare(b.start_date ?? "9999") || a.id - b.id);
-  for (const o of active) {
-    const acc = accrued(o, nowMs);
-    const avail = pool.get(o.hotkey) ?? 0;
-    const paid = Math.min(acc, avail);
-    pool.set(o.hotkey, avail - paid);
-    out.set(o.id, { accrued: acc, paid, owed: acc - paid });
-  }
-  return out;
 }
 
 /** End date of a term: start + months, same day of month (clamped). */

@@ -4,6 +4,8 @@
 //   node admin.mjs list
 //   node admin.mjs contract --title "2x 8xB300" --hotkey 5F... --usd-gpu-hour 4.50 --gpus 16 --term-months 36 [--stage sourcing|signed|active] [--start 2026-12-18] [--counterparty X] [--doc-url https://..] [--doc-sha256 ..] [--memo ..]
 //      (or --usd-monthly 52560 instead of --usd-gpu-hour/--gpus; default stage signed; active needs --start)
+//      (split a contract with --payees 5F...:60,5G...:40 instead of --hotkey; shares are relative)
+//   node admin.mjs payees <id> 5F...:60,5G...:40    replace a contract's payees; what it has been paid stays with the contract
 //   node admin.mjs stage <id> sourcing|signed|active|complete [--date 2026-12-18] [--note "delivered"]
 //   node admin.mjs edit <id> --usd-gpu-hour 4.25 --title "..." --start-date 2026-12-18   (any field, dashes or underscores)
 //   node admin.mjs delete <id>   |   delete-gamma <id>   |   delete-burn <id>
@@ -40,12 +42,19 @@ async function post(p, body) {
   return j;
 }
 
+// "5F...:60,5G...:40" -> [{hotkey, share}]; a bare hotkey gets share 1.
+const parsePayees = (t) => String(t).split(",").map((x) => x.trim()).filter(Boolean).map((x) => {
+  const [hotkey, share] = x.split(":");
+  return { hotkey, share: share == null ? 1 : Number(share) };
+});
+
 const usd = (n) => "$" + Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
 
 try {
   if (cmd === "contract") {
     console.log(await post("/api/admin/obligations", {
       kind: "contract", title: flags.title, hotkey: flags.hotkey, stage: flags.stage,
+      payees: flags.payees ? parsePayees(flags.payees) : undefined,
       usd_gpu_hour: flags["usd-gpu-hour"] != null ? Number(flags["usd-gpu-hour"]) : undefined,
       gpus: flags.gpus != null ? Number(flags.gpus) : undefined,
       usd_monthly: flags["usd-monthly"] != null ? Number(flags["usd-monthly"]) : undefined,
@@ -54,7 +63,10 @@ try {
     }));
   } else if (cmd === "edit") {
     const body = Object.fromEntries(Object.entries(flags).map(([k, v]) => [k.replace(/-/g, "_"), v]));
+    if (body.payees) body.payees = parsePayees(body.payees);
     console.log(await post(`/api/admin/obligations/${pos[0]}/update`, body));
+  } else if (cmd === "payees") {
+    console.log(await post(`/api/admin/obligations/${pos[0]}/payees`, { payees: parsePayees(pos[1] ?? "") }));
   } else if (cmd === "delete") {
     console.log(await post(`/api/admin/obligations/${pos[0]}/delete`, {}));
   } else if (cmd === "delete-gamma") {
@@ -82,12 +94,13 @@ try {
         : `${usd(o.usd_amount)} ${o.start_date}`;
       const st = o.kind === "contract" ? o.stage : "expense";
       console.log(`#${o.id} ${st.padEnd(8)}${o.status === "void" ? " VOID" : ""} ${o.title} | ${amt} | accrued ${usd(o.accrued)} paid ${usd(o.paid)}`);
+      if (o.kind === "contract") for (const p of o.payees ?? []) console.log(`     ${p.hotkey} ${(p.share * 100).toFixed(1)}% paid ${usd(p.paid)} owed ${usd(p.owed)}`);
     }
     for (const g of j.gamma_purchases) console.log(`gamma #${g.id} ${g.date} ${g.gamma} γ ${g.tao ?? ""} TAO ${g.buyer ?? ""}`);
     for (const b of j.burns) console.log(`burn #${b.id} ${b.date} ${b.alpha} α (${b.method})`);
     console.log("weights:", j.weights.map((w) => `${w.role} ${(w.u16 / 655.35).toFixed(2)}%`).join(", "));
   } else {
-    console.log(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 16).join("\n"));
+    console.log(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 18).join("\n"));
   }
 } catch (e) {
   console.error("error:", e.message);

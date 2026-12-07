@@ -96,9 +96,10 @@ footer{padding-block:20px 32px;font:13px Inter,system-ui,sans-serif;color:var(--
       return `<b>${esc(o.stage)}</b>${hist ? `<small>${hist}</small>` : ''}`;
     };
     const rate = o => o.usd_gpu_hour ? `${usd(o.usd_gpu_hour, 2)} per GPU-hour × ${o.gpus}` : '';
+    const payees = o => { const p = o.payees && o.payees.length ? o.payees : [{ hotkey: o.hotkey, share: 1 }]; return p.map(x => `<div>${hk(x.hotkey)}${p.length > 1 ? ` ${Math.round(x.share * 1000) / 10}%` : ''}</div>`).join(''); };
     const term = o => o.start_date ? `${o.start_date} → ${o.end_date}` : `${o.term_months} months`;
-    $('#contracts').innerHTML = table(['#', 'Contract', 'Stage', 'Provider', 'Per month#', 'Term', 'Paid#', 'Outstanding#', ''],
-      c.map(o => `<tr><td>${o.id}</td><td class="wrap">${esc(o.title)}${rate(o) ? `<small>${rate(o)}</small>` : ''}${o.counterparty ? `<small>${esc(o.counterparty)}</small>` : ''}</td><td class="wrap">${stageCell(o)}</td><td>${hk(o.hotkey)}</td><td class="num">${usd(o.usd_monthly)}</td><td>${term(o)}</td><td class="num">${usd(o.paid)}</td><td class="num">${usd(o.owed)}</td><td>${doc(o)}</td></tr>`),
+    $('#contracts').innerHTML = table(['#', 'Contract', 'Stage', 'Paid to', 'Per month#', 'Term', 'Paid#', 'Outstanding#', ''],
+      c.map(o => `<tr><td>${o.id}</td><td class="wrap">${esc(o.title)}${rate(o) ? `<small>${rate(o)}</small>` : ''}${o.counterparty ? `<small>${esc(o.counterparty)}</small>` : ''}</td><td class="wrap">${stageCell(o)}</td><td>${payees(o)}</td><td class="num">${usd(o.usd_monthly)}</td><td>${term(o)}</td><td class="num">${usd(o.paid)}</td><td class="num">${usd(o.owed)}</td><td>${doc(o)}</td></tr>`),
       'No contracts.');
 
     const e = j.obligations.filter(o => o.kind === 'expense');

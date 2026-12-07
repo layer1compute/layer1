@@ -21,10 +21,10 @@ Website and public ledger: https://layer1compute.com
 
 Every obligation is a USD amount owed to a hotkey.
 
-- A contract accrues its monthly amount daily over its term, once it is active.
+- A contract accrues its monthly amount daily over its term, once it is active. It is paid to one or more hotkeys, each with a share of the contract.
 - An expense is owed in full from its date and is paid to the expense hotkey.
-- Each epoch the validator records the alpha each hotkey received and values it at the subnet's moving price times the chain's TAO/USD oracle.
-- Owed = accrued − delivered. Weights repay what is owed out of miner emission, contracts before expenses. The treasury hotkey receives the remainder.
+- Each epoch the validator records the alpha each hotkey received, values it at the subnet's moving price times the chain's TAO/USD oracle, and credits it to a contract or expense.
+- Owed = accrued − paid, tracked per contract. Changing a contract's payout hotkeys does not change what the contract has been paid. Weights repay what is owed out of miner emission, contracts before expenses. The treasury hotkey receives the remainder.
 
 Contracts move through four stages: sourcing → signed → active → complete. Only active and complete contracts accrue.
 

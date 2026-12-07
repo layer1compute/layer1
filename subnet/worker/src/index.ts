@@ -1,6 +1,6 @@
 import { adminActor, type AuthEnv } from "./auth";
 import { runValidator, type ValidatorEnv } from "./validator";
-import { addMonths, allocateFifo, computeWeights, HOURS_PER_MONTH, priceUsd, type HotkeyDelivered, type Inputs, type Obligation } from "./ledger";
+import { addMonths, computeWeights, HOURS_PER_MONTH, priceUsd, standing, type Delivered, type Inputs, type Obligation, type Payee } from "./ledger";
 
 export interface Env extends AuthEnv, ValidatorEnv {
   DB: D1Database;
@@ -22,20 +22,23 @@ const json = (data: unknown, status = 200, extra: Record<string, string> = {}) =
 const bad = (msg: string, status = 400) => json({ error: msg }, status);
 
 async function loadState(env: Env) {
-  const [obl, del, rep] = await env.DB.batch([
+  const [obl, pay, del, rep] = await env.DB.batch([
     env.DB.prepare("SELECT * FROM obligations ORDER BY id"),
-    env.DB.prepare("SELECT hotkey, SUM(usd) AS usd, SUM(alpha) AS alpha FROM deliveries GROUP BY hotkey"),
+    env.DB.prepare("SELECT obligation_id, hotkey, share FROM payees ORDER BY obligation_id, share DESC, hotkey"),
+    env.DB.prepare("SELECT obligation_id, hotkey, SUM(usd) AS usd, SUM(alpha) AS alpha FROM deliveries GROUP BY obligation_id, hotkey"),
     env.DB.prepare("SELECT block, received_at, miner_alpha_per_day, moving_price_tao, tao_usd FROM reports ORDER BY block DESC LIMIT 1"),
   ]);
   const obligations = obl.results as unknown as (Obligation & Record<string, unknown>)[];
-  const delivered = del.results as unknown as HotkeyDelivered[];
+  const payees = pay.results as unknown as Payee[];
+  const delivered = del.results as unknown as Delivered[];
   const latest = (rep.results[0] as unknown as (Inputs & { received_at: string }) | undefined) ?? null;
-  return { obligations, delivered, latest };
+  return { obligations, payees, delivered, latest };
 }
 
 function weightsFor(env: Env, s: Awaited<ReturnType<typeof loadState>>, nowMs: number) {
   return computeWeights({
     obligations: s.obligations,
+    payees: s.payees,
     delivered: s.delivered,
     inputs: s.latest,
     treasuryHotkey: env.TREASURY_HOTKEY,
@@ -48,7 +51,7 @@ async function getLedger(env: Env): Promise<Response> {
   const now = Date.now();
   const s = await loadState(env);
   const { rows, budget_usd_day } = weightsFor(env, s, now);
-  const fifo = allocateFifo(s.obligations, s.delivered, now);
+  const { byObligation } = standing(s.obligations, s.payees, s.delivered, now);
   const [gamma, burns, reports, runs, stages] = await env.DB.batch([
     env.DB.prepare("SELECT id, date, gamma, tao, usd, buyer, extrinsic, memo FROM gamma_purchases ORDER BY date DESC, id DESC"),
     env.DB.prepare("SELECT id, date, alpha, method, extrinsic, memo FROM burns ORDER BY date DESC, id DESC"),
@@ -56,10 +59,14 @@ async function getLedger(env: Env): Promise<Response> {
     env.DB.prepare("SELECT at, block, action, ok, detail FROM validator_runs WHERE action != 'skip' ORDER BY id DESC LIMIT 20"),
     env.DB.prepare("SELECT obligation_id, stage, effective, note FROM stage_log ORDER BY id"),
   ]);
-  const deliveredBy = new Map(s.delivered.map((d) => [d.hotkey, d]));
+  const deliveredBy = new Map<string, { usd: number; alpha: number }>();
+  for (const d of s.delivered) {
+    const cur = deliveredBy.get(d.hotkey) ?? { usd: 0, alpha: 0 };
+    deliveredBy.set(d.hotkey, { usd: cur.usd + d.usd, alpha: cur.alpha + d.alpha });
+  }
   const roleOf = (hk: string) =>
     hk === env.TREASURY_HOTKEY ? "treasury" : hk === env.EXPENSE_HOTKEY ? "expense" : "contract";
-  const hotkeys = new Set<string>([env.TREASURY_HOTKEY, env.EXPENSE_HOTKEY, ...s.obligations.map((o) => o.hotkey)]);
+  const hotkeys = new Set<string>([env.TREASURY_HOTKEY, env.EXPENSE_HOTKEY, ...s.payees.map((p) => p.hotkey), ...deliveredBy.keys()]);
   return json(
     {
       generated_at: new Date(now).toISOString(),
@@ -74,7 +81,7 @@ async function getLedger(env: Env): Promise<Response> {
       })),
       obligations: s.obligations.map((o) => ({
         ...o,
-        ...(fifo.get(o.id) ?? { accrued: 0, paid: 0, owed: 0 }),
+        ...(byObligation.get(o.id) ?? { accrued: 0, paid: 0, owed: 0, payees: [] }),
         stages: (stages.results as { obligation_id: number }[]).filter((x) => x.obligation_id === o.id),
       })),
       gamma_purchases: gamma.results,
@@ -85,6 +92,50 @@ async function getLedger(env: Env): Promise<Response> {
     200,
     { "cache-control": "public, max-age=30" },
   );
+}
+
+/**
+ * Payees of a contract, from `payees: [{hotkey, share}]` or a single `hotkey`.
+ * Shares are relative. Returns an error string when the input is not usable.
+ */
+function parsePayees(b: Record<string, unknown>, env: Env): { hotkey: string; share: number }[] | string {
+  const raw: unknown[] = Array.isArray(b.payees) ? b.payees : typeof b.hotkey === "string" ? [{ hotkey: b.hotkey, share: 1 }] : [];
+  if (!raw.length) return "give hotkey, or payees: [{hotkey, share}]";
+  if (raw.length > 16) return "at most 16 payees";
+  const out: { hotkey: string; share: number }[] = [];
+  for (const r of raw) {
+    const hotkey = String((r as { hotkey?: unknown })?.hotkey ?? "").trim();
+    const share = Number((r as { share?: unknown })?.share ?? 1);
+    if (!SS58.test(hotkey)) return "each payee hotkey must be an ss58 address";
+    if (!(share > 0) || !Number.isFinite(share)) return "each payee share must be > 0";
+    if (hotkey === env.TREASURY_HOTKEY || hotkey === env.EXPENSE_HOTKEY) return "a contract cannot pay the treasury or expense hotkey";
+    if (out.some((p) => p.hotkey === hotkey)) return "a hotkey can appear once per contract";
+    out.push({ hotkey, share });
+  }
+  return out.sort((x, y) => y.share - x.share);
+}
+
+const payeeInserts = (env: Env, id: number, payees: { hotkey: string; share: number }[]) =>
+  payees.map((p) => env.DB.prepare("INSERT INTO payees (obligation_id, hotkey, share) VALUES (?,?,?)").bind(id, p.hotkey, p.share));
+
+/** Replace a contract's payees. Payments already made stay counted against the contract. */
+async function setPayees(env: Env, id: number, payees: { hotkey: string; share: number }[]) {
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM payees WHERE obligation_id = ?").bind(id),
+    ...payeeInserts(env, id, payees),
+    env.DB.prepare("UPDATE obligations SET hotkey = ? WHERE id = ?").bind(payees[0].hotkey, id),
+  ]);
+}
+
+async function adminPayees(req: Request, env: Env, id: number): Promise<Response> {
+  const b = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!b) return bad("expected JSON");
+  const o = await env.DB.prepare("SELECT id FROM obligations WHERE id = ? AND kind = 'contract'").bind(id).first();
+  if (!o) return bad("no such contract", 404);
+  const payees = parsePayees(b, env);
+  if (typeof payees === "string") return bad(payees);
+  await setPayees(env, id, payees);
+  return json({ ok: true, id, payees });
 }
 
 const STAGES = ["sourcing", "signed", "active", "complete"] as const;
@@ -103,13 +154,15 @@ async function adminCreateObligation(req: Request, env: Env, actor: string): Pro
   const sha = str("doc_sha256");
   if (sha && !/^[0-9a-f]{64}$/i.test(sha)) return bad("doc_sha256 must be 64 hex chars");
 
+  let payees: { hotkey: string; share: number }[];
   let hotkey: string, stage: StageName | null = null, usdMonthly: number | null = null, usdAmount: number | null = null;
   let gpus: number | null = null, rate: number | null = null, term: number | null = null;
   let start: string | null = str("start_date"), end: string | null = null;
   if (kind === "contract") {
-    hotkey = str("hotkey") ?? "";
-    if (!SS58.test(hotkey)) return bad("hotkey must be an ss58 address");
-    if (hotkey === env.TREASURY_HOTKEY || hotkey === env.EXPENSE_HOTKEY) return bad("contract cannot pay the treasury or expense hotkey");
+    const parsed = parsePayees(b, env);
+    if (typeof parsed === "string") return bad(parsed);
+    payees = parsed;
+    hotkey = payees[0].hotkey; // the largest payee, kept on the record for reference
     stage = (str("stage") ?? "signed") as StageName;
     if (stage !== "sourcing" && stage !== "signed" && stage !== "active") return bad("a new contract is sourcing, signed or active");
     term = Number(b.term_months);
@@ -129,6 +182,7 @@ async function adminCreateObligation(req: Request, env: Env, actor: string): Pro
     } else start = null;
   } else {
     hotkey = env.EXPENSE_HOTKEY;
+    payees = [{ hotkey, share: 1 }];
     usdAmount = Number(b.usd_amount);
     if (!(usdAmount > 0)) return bad("usd_amount must be > 0");
     if (!start || !DATE.test(start)) return bad("start_date must be YYYY-MM-DD");
@@ -139,11 +193,16 @@ async function adminCreateObligation(req: Request, env: Env, actor: string): Pro
   )
     .bind(kind, stage, hotkey, title, str("counterparty", 200), str("category", 100), usdMonthly, usdAmount, gpus, rate, term, start, end, str("memo", 2000), docUrl, sha, actor)
     .first<{ id: number }>();
-  if (stage && r) {
-    await env.DB.prepare("INSERT INTO stage_log (obligation_id, stage, effective, by) VALUES (?,?,?,?)")
-      .bind(r.id, stage, start ?? new Date().toISOString().slice(0, 10), actor).run();
+  if (r) {
+    await env.DB.batch([
+      ...payeeInserts(env, r.id, payees),
+      ...(stage
+        ? [env.DB.prepare("INSERT INTO stage_log (obligation_id, stage, effective, by) VALUES (?,?,?,?)")
+            .bind(r.id, stage, start ?? new Date().toISOString().slice(0, 10), actor)]
+        : []),
+    ]);
   }
-  return json({ ok: true, id: r?.id, usd_monthly: usdMonthly, start_date: start, end_date: end }, 201);
+  return json({ ok: true, id: r?.id, usd_monthly: usdMonthly, start_date: start, end_date: end, payees }, 201);
 }
 
 /** Set a contract's stage. Going active needs a start date (end = start + term). */
@@ -171,7 +230,7 @@ async function adminStage(req: Request, env: Env, actor: string, id: number): Pr
   return json({ ok: true, id, stage: to, start_date: start, end_date: end });
 }
 
-const EDITABLE = ["title", "counterparty", "category", "hotkey", "usd_monthly", "usd_amount", "gpus", "usd_gpu_hour",
+const EDITABLE = ["title", "counterparty", "category", "usd_monthly", "usd_amount", "gpus", "usd_gpu_hour",
   "term_months", "start_date", "end_date", "memo", "doc_url", "doc_sha256"] as const;
 
 /** Edit any fields of an obligation. Rate x GPUs recomputes the monthly amount. */
@@ -183,24 +242,36 @@ async function adminUpdate(req: Request, env: Env, id: number): Promise<Response
   const next: Record<string, unknown> = {};
   for (const k of EDITABLE) if (k in b) next[k] = b[k] === "" ? null : b[k];
   for (const k of ["start_date", "end_date"]) if (next[k] != null && !DATE.test(String(next[k]))) return bad(`${k} must be YYYY-MM-DD`);
-  if (next.hotkey != null && !SS58.test(String(next.hotkey))) return bad("hotkey must be an ss58 address");
+  // A hotkey edit replaces the payee of a single-payee contract; history stays with the contract.
+  let newPayees: { hotkey: string; share: number }[] | null = null;
+  if ("hotkey" in b || "payees" in b) {
+    if (o.kind !== "contract") return bad("an expense is always paid to the expense hotkey");
+    const parsed = parsePayees(b, env);
+    if (typeof parsed === "string") return bad(parsed);
+    if (!("payees" in b)) {
+      const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM payees WHERE obligation_id = ?").bind(id).first<{ n: number }>();
+      if ((n?.n ?? 0) > 1) return bad("this contract has several payees; set them all with payees");
+    }
+    newPayees = parsed;
+  }
   for (const k of ["usd_monthly", "usd_amount", "gpus", "usd_gpu_hour", "term_months"]) if (next[k] != null) next[k] = Number(next[k]);
   const rate = (next.usd_gpu_hour ?? o.usd_gpu_hour) as number | null, gpus = (next.gpus ?? o.gpus) as number | null;
   if (("usd_gpu_hour" in next || "gpus" in next) && rate && gpus) next.usd_monthly = Math.round(rate * gpus * HOURS_PER_MONTH * 100) / 100;
   if ("term_months" in next && !("end_date" in next) && o.start_date) next.end_date = addMonths(String(next.start_date ?? o.start_date), Number(next.term_months));
   const keys = Object.keys(next);
-  if (!keys.length) return bad(`nothing to change; editable: ${EDITABLE.join(", ")}`);
+  if (!keys.length && !newPayees) return bad(`nothing to change; editable: ${EDITABLE.join(", ")}, hotkey, payees`);
   try {
-    await env.DB.prepare(`UPDATE obligations SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`).bind(...keys.map((k) => next[k]), id).run();
+    if (keys.length) await env.DB.prepare(`UPDATE obligations SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`).bind(...keys.map((k) => next[k]), id).run();
   } catch (e) {
     return bad(`rejected: ${(e as Error).message}`);
   }
-  return json({ ok: true, id, changed: next });
+  if (newPayees) await setPayees(env, id, newPayees);
+  return json({ ok: true, id, changed: { ...next, ...(newPayees ? { payees: newPayees } : {}) } });
 }
 
 async function adminDelete(env: Env, table: "obligations" | "gamma_purchases" | "burns", id: number): Promise<Response> {
   const stmts = table === "obligations"
-    ? [env.DB.prepare("DELETE FROM stage_log WHERE obligation_id = ?").bind(id), env.DB.prepare("DELETE FROM obligations WHERE id = ?").bind(id)]
+    ? [env.DB.prepare("DELETE FROM stage_log WHERE obligation_id = ?").bind(id), env.DB.prepare("DELETE FROM payees WHERE obligation_id = ?").bind(id), env.DB.prepare("DELETE FROM obligations WHERE id = ?").bind(id)]
     : [env.DB.prepare(`DELETE FROM ${table} WHERE id = ?`).bind(id)];
   const r = await env.DB.batch(stmts);
   return r[r.length - 1].meta.changes ? json({ ok: true, deleted: id }) : bad("not found", 404);
@@ -259,6 +330,8 @@ export default {
       if (m === "POST" && st) return adminStage(req, env, actor, Number(st[1]));
       const up = path.match(/^\/api\/admin\/obligations\/(\d+)\/update$/);
       if (m === "POST" && up) return adminUpdate(req, env, Number(up[1]));
+      const py = path.match(/^\/api\/admin\/obligations\/(\d+)\/payees$/);
+      if (m === "POST" && py) return adminPayees(req, env, Number(py[1]));
       const del = path.match(/^\/api\/admin\/(obligations|gamma_purchases|burns)\/(\d+)\/delete$/);
       if (m === "POST" && del) return adminDelete(env, del[1] as "obligations" | "gamma_purchases" | "burns", Number(del[2]));
       if (m === "POST" && path === "/api/admin/gamma") return adminRecord(req, env, "gamma_purchases");

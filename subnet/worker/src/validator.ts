@@ -3,17 +3,17 @@
 // Under Null consensus the highest-stake hotkey is the only validator and its stored
 // weights apply every epoch until replaced (null_epoch.rs:315, 491-530), so the
 // validator does not need to be online continuously. Each run:
-//   1. If a new epoch has run, record what each obligation hotkey received (incentive,
-//      net of stake dividends) at the moving price x the chain's TAO/USD oracle.
+//   1. If a new epoch has run, record the miner incentive each payee hotkey received, at
+//      the moving price x the chain's TAO/USD oracle, credited to its obligation.
 //   2. If enough blocks have passed since our last weights, compute and set new ones.
 // Every run is logged to D1 (validator_runs) and shown on /emission.
 
 import { AccountId, createClient, type PolkadotClient } from "polkadot-api";
 import { getPolkadotSigner } from "polkadot-api/signer";
 import { getWsProvider } from "polkadot-api/ws-provider";
-import { withPolkadotSdkCompat } from "polkadot-api/polkadot-sdk-compat";
+import { withLegacy } from "@polkadot-api/legacy-provider";
 import * as sr from "@scure/sr25519";
-import { computeWeights, U16_MAX, type HotkeyDelivered, type Inputs, type Obligation } from "./ledger";
+import { computeWeights, minerIncentive, splitDelivery, standing, type Delivered, type Inputs, type Obligation, type Payee } from "./ledger";
 
 export interface ValidatorEnv {
   DB: D1Database;
@@ -53,12 +53,30 @@ function signerFrom(env: ValidatorEnv) {
 }
 
 async function withClient<T>(env: ValidatorEnv, fn: (c: PolkadotClient) => Promise<T>): Promise<T> {
-  const client = createClient(withPolkadotSdkCompat(getWsProvider(env.CHAIN_WS)));
+  // Legacy JSON-RPC (state_*, chain_*, author_*). The public finney endpoints are load
+  // balanced and drop the stateful chainHead_v1 subscription the default mode needs
+  // ("Unknown chainHead follow subscription"), so storage reads hang there.
+  const client = createClient(withLegacy()(getWsProvider(env.CHAIN_WS)));
   try {
     return await fn(client);
   } finally {
     client.destroy();
   }
+}
+
+const DELIVERED_SQL = "SELECT obligation_id, hotkey, SUM(usd) AS usd, SUM(alpha) AS alpha FROM deliveries GROUP BY obligation_id, hotkey";
+
+async function loadLedger(env: ValidatorEnv) {
+  const [obl, pay, del] = await env.DB.batch([
+    env.DB.prepare("SELECT * FROM obligations"),
+    env.DB.prepare("SELECT obligation_id, hotkey, share FROM payees"),
+    env.DB.prepare(DELIVERED_SQL),
+  ]);
+  return {
+    obligations: obl.results as unknown as Obligation[],
+    payees: pay.results as unknown as Payee[],
+    delivered: del.results as unknown as Delivered[],
+  };
 }
 
 export async function runValidator(env: ValidatorEnv): Promise<void> {
@@ -104,23 +122,34 @@ export async function runValidator(env: ValidatorEnv): Promise<void> {
       const epoch = num(epochBlock);
       const seen = await env.DB.prepare("SELECT 1 FROM reports WHERE block = ?").bind(epoch).first();
       if (epoch > 0 && !seen && movingPrice > 0 && taoUsd > 0) {
-        const emission: bigint[] = await q.Emission.getValue(netuid, at);
-        const obligationHotkeys = (await env.DB.prepare("SELECT DISTINCT hotkey FROM obligations").all<{ hotkey: string }>()).results.map((r) => r.hotkey);
-        const watch = [...new Set([env.TREASURY_HOTKEY, env.EXPENSE_HOTKEY, ...obligationHotkeys])];
-        // Emission = incentive + stake dividends. Dividends are stored net of the hotkey's
-        // take, so gross them up and subtract (as in keys/chain.py). Every UID is measured so
-        // the day's miner emission comes from what was actually paid, not the schedule.
+        const [emission, permits, incentiveShare, ledger, last] = await Promise.all([
+          q.Emission.getValue(netuid, at) as Promise<bigint[]>,
+          q.ValidatorPermit.getValue(netuid, at) as Promise<boolean[]>,
+          q.Incentive.getValue(netuid, at) as Promise<number[]>,
+          loadLedger(env),
+          // The obligation each hotkey was last paid under, for payments still in flight
+          // to a hotkey that has since been replaced as a payee.
+          env.DB.prepare("SELECT hotkey, obligation_id, MAX(block) AS b FROM deliveries WHERE obligation_id > 0 GROUP BY hotkey")
+            .all<{ hotkey: string; obligation_id: number }>(),
+        ]);
+        const lastObligation = new Map(last.results.map((r) => [r.hotkey, r.obligation_id]));
+        const { claims } = standing(ledger.obligations, ledger.payees, ledger.delivered, Date.now());
+        const watch = [...new Set([env.TREASURY_HOTKEY, env.EXPENSE_HOTKEY, ...ledger.payees.map((p) => p.hotkey), ...lastObligation.keys()])];
+        // Emission = miner incentive + validator dividends. Only UIDs without a validator
+        // permit are measured directly (see minerIncentive), so dividends of any kind can't
+        // be counted as miner pay. Every UID is measured so the day's miner emission comes
+        // from what was actually paid, not the schedule.
+        const n_ = emission.length;
+        const inc = minerIncentive(
+          emission.map(num),
+          Array.from({ length: n_ }, (_, uid) => Boolean(permits[uid])),
+          Array.from({ length: n_ }, (_, uid) => num(incentiveShare[uid])),
+        );
         const incentiveOf = new Map<string, number>();
-        await Promise.all(keys.map(async ([uidRaw, hk]) => {
-          const uid = num(uidRaw);
-          const [div, take] = await Promise.all([
-            q.AlphaDividendsPerSubnet.getValue(netuid, hk, at),
-            q.Delegates.getValue(hk, at),
-          ]);
-          const divGross = (num(div) * U16_MAX) / (U16_MAX - num(take));
-          const inc = num(emission[uid]) - divGross;
-          incentiveOf.set(hk, inc >= 100 ? inc / RAO : 0);
-        }));
+        for (const [uidRaw, hk] of keys) {
+          const v = inc[num(uidRaw)] ?? 0;
+          incentiveOf.set(hk, v >= 100 ? v / RAO : 0);
+        }
         const epochMinerAlpha = [...incentiveOf.values()].reduce((a, b) => a + b, 0);
         if (epochMinerAlpha > 0) minerAlphaPerDay = (epochMinerAlpha * BLOCKS_PER_DAY) / (num(tempo) + 1);
         // The chain only keeps the latest epoch's emission. If runs missed whole epochs
@@ -131,14 +160,18 @@ export async function runValidator(env: ValidatorEnv): Promise<void> {
         const missed = prev?.b ? Math.max(0, Math.round((epoch - prev.b) / period) - 1) : 0;
         const deliveries = watch
           .filter((hk) => (incentiveOf.get(hk) ?? 0) > 0)
-          .map((hk) => ({ hotkey: hk, alpha: incentiveOf.get(hk)! * (1 + missed) }));
+          .flatMap((hk) => {
+            const alpha = incentiveOf.get(hk)! * (1 + missed);
+            const parts = hk === env.TREASURY_HOTKEY ? [{ obligation_id: 0, frac: 1 }] : splitDelivery(hk, claims, lastObligation.get(hk) ?? 0);
+            return parts.map((p) => ({ hotkey: hk, obligation_id: p.obligation_id, alpha: alpha * p.frac }));
+          });
         const px = movingPrice * taoUsd;
         const payload = JSON.stringify({ v: 1, netuid, block: epoch, miner_alpha_per_day: minerAlphaPerDay, moving_price_tao: movingPrice, tao_usd: taoUsd, deliveries, missed_epochs: missed, source: "cron" });
         await env.DB.batch([
           env.DB.prepare("INSERT OR IGNORE INTO reports (block, miner_alpha_per_day, moving_price_tao, tao_usd, raw) VALUES (?,?,?,?,?)")
             .bind(epoch, minerAlphaPerDay, movingPrice, taoUsd, payload),
           ...deliveries.map((d) =>
-            env.DB.prepare("INSERT OR IGNORE INTO deliveries (block, hotkey, alpha, usd) VALUES (?,?,?,?)").bind(epoch, d.hotkey, d.alpha, d.alpha * px),
+            env.DB.prepare("INSERT OR IGNORE INTO deliveries (block, hotkey, obligation_id, alpha, usd) VALUES (?,?,?,?,?)").bind(epoch, d.hotkey, d.obligation_id, d.alpha, d.alpha * px),
           ),
         ]);
         await log(env, block, "report", missed === 0, { epoch, missed_epochs: missed, deliveries, moving_price_tao: movingPrice, tao_usd: taoUsd });
@@ -153,16 +186,12 @@ export async function runValidator(env: ValidatorEnv): Promise<void> {
       const minGap = Math.max(num(rateLimit) + 1, Number(env.SET_INTERVAL_BLOCKS) || 300);
       if (sinceLast < minGap) return; // quiet: nothing due
 
-      const [obl, del] = await env.DB.batch([
-        env.DB.prepare("SELECT * FROM obligations"),
-        env.DB.prepare("SELECT hotkey, SUM(usd) AS usd, SUM(alpha) AS alpha FROM deliveries GROUP BY hotkey"),
-      ]);
+      const ledger = await loadLedger(env);
       const inputs: Inputs | null = movingPrice > 0 && taoUsd > 0
         ? { block, miner_alpha_per_day: minerAlphaPerDay, moving_price_tao: movingPrice, tao_usd: taoUsd }
         : null;
       const { rows } = computeWeights({
-        obligations: obl.results as unknown as Obligation[],
-        delivered: del.results as unknown as HotkeyDelivered[],
+        ...ledger,
         inputs,
         treasuryHotkey: env.TREASURY_HOTKEY,
         nowMs: Date.now(),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accrued, addMonths, allocateFifo, computeWeights, MONTH_DAYS, U16_MAX, type Obligation } from "../src/ledger";
+import { accrued, addMonths, computeWeights, minerIncentive, MONTH_DAYS, splitDelivery, standing, U16_MAX, type Delivered, type Obligation, type Payee } from "../src/ledger";
 
 const T = "5Treasury";
 const E = "5Expense";
@@ -39,7 +39,7 @@ describe("stages", () => {
     expect(accrued(contract({ stage: "complete", end_date: "2027-01-11" }), now)).toBeCloseTo(10_000, 6);
   });
   it("a signed contract sends everything to treasury", () => {
-    const { rows } = computeWeights({ obligations: [contract({ stage: "signed", start_date: null, end_date: null })], delivered: [], inputs, treasuryHotkey: T, nowMs: now, catchupDays: 1 });
+    const { rows } = computeWeights({ obligations: [contract({ stage: "signed", start_date: null, end_date: null })], payees: [], delivered: [], inputs, treasuryHotkey: T, nowMs: now, catchupDays: 1 });
     expect(rows).toEqual([expect.objectContaining({ hotkey: T, u16: U16_MAX })]);
   });
   it("adds months to a term", () => {
@@ -48,9 +48,12 @@ describe("stages", () => {
   });
 });
 
+const paid = (d: Partial<Delivered>): Delivered => ({ obligation_id: 1, hotkey: P, usd: 0, alpha: 0, ...d });
+
 describe("computeWeights", () => {
-  const run = (obligations: Obligation[], delivered = [] as { hotkey: string; usd: number; alpha: number }[], i: typeof inputs | null = inputs) =>
-    computeWeights({ obligations, delivered, inputs: i, treasuryHotkey: T, nowMs: now, catchupDays: 1 });
+  // Payments in these tests are to contract 1 unless they say otherwise.
+  const run = (obligations: Obligation[], delivered = [] as Partial<Delivered>[], i: typeof inputs | null = inputs, payees: Payee[] = []) =>
+    computeWeights({ obligations, payees, delivered: delivered.map(paid), inputs: i, treasuryHotkey: T, nowMs: now, catchupDays: 1 });
 
   it("sums to u16 max and gives the rest to treasury", () => {
     const { rows, budget_usd_day } = run([contract(), expense()], [{ hotkey: P, usd: 25_000, alpha: 0 }]);
@@ -95,12 +98,89 @@ describe("computeWeights", () => {
   });
 });
 
-describe("allocateFifo", () => {
-  it("pays oldest obligation on a hotkey first", () => {
-    const e1 = expense({ id: 10, start_date: "2027-01-02", usd_amount: 500 });
-    const e2 = expense({ id: 11, start_date: "2027-01-03", usd_amount: 500 });
-    const m = allocateFifo([e2, e1], [{ hotkey: E, usd: 700, alpha: 0 }], now);
-    expect(m.get(10)).toEqual({ accrued: 500, paid: 500, owed: 0 });
-    expect(m.get(11)).toEqual({ accrued: 500, paid: 200, owed: 300 });
+describe("payments are tracked per contract", () => {
+  const Q = "5Partner";
+  const split: Payee[] = [{ obligation_id: 1, hotkey: P, share: 60 }, { obligation_id: 1, hotkey: Q, share: 40 }];
+  const run = (payees: Payee[], delivered: Partial<Delivered>[] = [], obligations = [contract()]) =>
+    computeWeights({ obligations, payees, delivered: delivered.map(paid), inputs, treasuryHotkey: T, nowMs: now, catchupDays: 1 });
+  const frac = (rows: { hotkey: string; frac: number }[], hk: string) => rows.find((r) => r.hotkey === hk)?.frac ?? 0;
+
+  it("splits a contract between payees by share", () => {
+    // $30k accrued, $20k already paid 60/40: $10k owed, $6k and $4k.
+    const { rows } = run(split, [{ hotkey: P, usd: 12_000 }, { hotkey: Q, usd: 8_000 }]);
+    expect(frac(rows, P)).toBeCloseTo(6_000 / 20_000, 6);
+    expect(frac(rows, Q)).toBeCloseTo(4_000 / 20_000, 6);
+  });
+
+  it("a payee that fell behind is caught up without taking from the other", () => {
+    // P is fully paid its 60% ($18k). Q got $2k of its $12k. Only Q is owed.
+    const { rows } = run(split, [{ hotkey: P, usd: 18_000 }, { hotkey: Q, usd: 2_000 }]);
+    expect(frac(rows, P)).toBe(0);
+    expect(frac(rows, Q)).toBeCloseTo(10_000 / 20_000, 6);
+  });
+
+  it("changing the payout hotkey does not pay the contract again", () => {
+    // $28k of $30k was paid to P; the contract now pays NEW. Only $2k is owed.
+    const { rows } = run([{ obligation_id: 1, hotkey: "5New", share: 1 }], [{ hotkey: P, usd: 28_000 }]);
+    expect(frac(rows, "5New")).toBeCloseTo(2_000 / 20_000, 6);
+    expect(frac(rows, P)).toBe(0);
+  });
+
+  it("changing shares never pays more than the contract is owed", () => {
+    // Paid 100% to P so far ($30k of $30k); now 50/50 with Q. Nothing is owed.
+    const { rows } = run([{ obligation_id: 1, hotkey: P, share: 1 }, { obligation_id: 1, hotkey: Q, share: 1 }], [{ hotkey: P, usd: 30_000 }]);
+    expect(rows).toEqual([expect.objectContaining({ hotkey: T, u16: U16_MAX })]);
+  });
+
+  it("a deleted contract's payments do not count against a new one on the same hotkey", () => {
+    // Contract 1 is gone; its $28k stays tied to id 1. Contract 5 on the same hotkey is owed in full.
+    const c5 = contract({ id: 5, start_date: "2027-01-21" }); // 10 days = $10k
+    const { rows } = run([{ obligation_id: 5, hotkey: P, share: 1 }], [{ obligation_id: 1, hotkey: P, usd: 28_000 }], [c5]);
+    expect(frac(rows, P)).toBeCloseTo(10_000 / 20_000, 6);
+  });
+
+  it("one hotkey paid under two contracts gets the sum", () => {
+    const c2 = contract({ id: 3 });
+    const { rows } = run([{ obligation_id: 1, hotkey: P, share: 1 }, { obligation_id: 3, hotkey: P, share: 1 }],
+      [{ usd: 25_000 }, { obligation_id: 3, usd: 29_000 }], [contract(), c2]);
+    expect(frac(rows, P)).toBeCloseTo(6_000 / 20_000, 6);
+  });
+
+  it("reports each contract's standing and each payee's", () => {
+    const { byObligation } = standing([contract()], split, [paid({ hotkey: P, usd: 12_000 }), paid({ hotkey: Q, usd: 8_000 })], now);
+    const st = byObligation.get(1)!;
+    expect(st.accrued).toBeCloseTo(30_000, 6);
+    expect(st.paid).toBe(20_000);
+    expect(st.owed).toBeCloseTo(10_000, 6);
+    expect(st.payees.map((p) => [p.hotkey, +p.share.toFixed(2), Math.round(p.owed)])).toEqual([[P, 0.6, 6000], [Q, 0.4, 4000]]);
+  });
+});
+
+describe("splitDelivery", () => {
+  const claim = (obligation_id: number, want_usd: number, hotkey = E) => ({ obligation_id, kind: "expense" as const, hotkey, want_usd });
+  it("splits a payment across a hotkey's obligations by what each still wants", () => {
+    expect(splitDelivery(E, [claim(10, 300), claim(11, 100), claim(12, 0)])).toEqual([{ obligation_id: 10, frac: 0.75 }, { obligation_id: 11, frac: 0.25 }]);
+  });
+  it("credits the first obligation when nothing is wanted", () => {
+    expect(splitDelivery(E, [claim(11, 0), claim(10, 0)])).toEqual([{ obligation_id: 10, frac: 1 }]);
+  });
+  it("credits a replaced payee's payment to the contract it was last paid under", () => {
+    expect(splitDelivery("5Old", [claim(10, 300)], 7)).toEqual([{ obligation_id: 7, frac: 1 }]);
+    expect(splitDelivery(T, [claim(10, 300)])).toEqual([{ obligation_id: 0, frac: 1 }]);
+  });
+});
+
+describe("minerIncentive", () => {
+  it("is the emission of every UID without a validator permit", () => {
+    expect(minerIncentive([0, 60, 40], [false, false, false], [0, 39321, 26214])).toEqual([0, 60, 40]);
+  });
+  it("never counts a validator's dividends as miner pay", () => {
+    // SN133 on 2026-12-07: UIDs 0 and 1 are validators paid dividends only; UID 2 earned all the incentive.
+    const inc = minerIncentive([110.5251, 34.5553, 145.0804], [true, true, false], [0, 0, 65535]);
+    expect(inc).toEqual([0, 0, 145.0804]);
+  });
+  it("gives a UID that both validates and mines its part of the incentive vector", () => {
+    // UID 0 holds a permit and 25% of incentive; UID 1 (no permit) was paid 90 for its 75%.
+    expect(minerIncentive([500, 90], [true, false], [16384, 49151])[0]).toBeCloseTo(30, 2);
   });
 });
