@@ -34,8 +34,7 @@ cd "$(dirname "$0")"
   cat layer1.html
   printf '%s\n' '</html>'
 } > index.html
-# The agent version: llms.txt (overview), essay.md (generated from the page) and both in one file.
-python3 essay-to-markdown.py layer1.html > essay.md
-cp agents.md llms.txt
-{ cat agents.md; printf '\n---\n\n'; cat essay.md; } > llms-full.txt
+# The agent version, one file: the overview (agents.md) followed by the essay, which is
+# generated from the page so it cannot drift from it.
+{ cat agents.md; printf '\n---\n\n'; python3 essay-to-markdown.py layer1.html; } > llms.txt
 echo "built index.html ($(wc -c < index.html) bytes)"

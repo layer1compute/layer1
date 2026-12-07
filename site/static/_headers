@@ -7,7 +7,3 @@
   Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'
 /llms.txt
   Content-Type: text/plain; charset=utf-8
-/llms-full.txt
-  Content-Type: text/plain; charset=utf-8
-/essay.md
-  Content-Type: text/markdown; charset=utf-8

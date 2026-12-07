@@ -2,7 +2,7 @@
 
 > Layer 1 is a subnet on Bittensor that incentivizes participants to build the network's physical infrastructure. Participants buy and own GPU servers. Layer 1 helps them source the hardware at cost, can operate it for them, and rents the capacity from them on a long-term contract, then distributes it up into Bittensor.
 
-This is the plain-text version of https://layer1compute.com, written for AI agents and other programs. It says what Layer 1 is, why it exists, how it works and how someone takes part. The full essay is at https://layer1compute.com/essay.md, and this file plus the essay in one document is at https://layer1compute.com/llms-full.txt.
+This is the plain-text version of https://layer1compute.com, written for AI agents and other programs. It says what Layer 1 is, why it exists, how it works and how someone takes part. The overview comes first; the full essay follows it in this same file.
 
 ## What Layer 1 is
 
@@ -17,7 +17,7 @@ Bittensor pays for most of its compute with its own emission, and that money lea
 
 Layer 1 replaces the lender's structure with one built for the network: hardware bought directly from the manufacturer, a long-term offtake that recognises on-chain revenue, and collateral held on chain. Participants build equity in physical assets, and the network captures the margin on its own consumption.
 
-The full argument, with the figures behind it, is the essay: https://layer1compute.com/essay.md
+The full argument, with the figures behind it, is the essay at the end of this file.
 
 ## How it works
 
@@ -68,6 +68,4 @@ To start, contact the team in the Layer 1 channel in the Bittensor Discord: http
 ## Pages
 
 - [Home](https://layer1compute.com/): the site for people.
-- [Essay](https://layer1compute.com/essay.md): the full argument in Markdown, generated from the home page.
-- [Everything in one file](https://layer1compute.com/llms-full.txt): this overview followed by the essay.
 - [Ledger](https://layer1compute.com/ledger): contracts, expenses, gamma purchases, burns and emission.
