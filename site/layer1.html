@@ -1,0 +1,328 @@
+<title>Layer 1</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: reads as a paper about a mechanism, not a company site
+   IDEA a journal article: title, abstract, numbered sections, numbered figures, stated limits
+   PICTURE Figure 1, the four-layer GPU stack with who holds each layer today and with Layer 1
+   COLOUR white, ink, one ultramarine for section numbers and links; night is the same page on near-black
+   TYPE Source Serif 4 for the text and headings, Inter for figures and navigation
+   LAYOUT one 720px reading column inside a 1000px frame; figures and tables take the full 1000px; everything stacks on a phone */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f0f12);--ink:light-dark(#14110f,#ecebe8);--mute:light-dark(#55504b,#a8a49f);--rule:light-dark(#c9c9c9,#34343a);--acc:light-dark(#1d2bd8,#8f9bff);--tint:light-dark(#f1f2fd,#191b2e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:19px/1.62 'Source Serif 4',Georgia,serif;overflow-x:clip}
+a{color:var(--acc)}
+.band{padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1000px;margin:0 auto}
+.col{max-width:720px}
+.col>*+*{margin-top:18px}
+p,ol,ul,figure{margin:0}
+.ui{font-family:Inter,system-ui,sans-serif}
+
+header{padding-block:20px}
+header .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center;justify-content:space-between}
+.mark{display:block;width:136px;aspect-ratio:1357/393;background:var(--ink);-webkit-mask:url(/brand/layer1-wordmark-half.png) center/contain no-repeat;mask:url(/brand/layer1-wordmark-half.png) center/contain no-repeat;color:transparent;font-size:0;overflow:hidden;text-decoration:none}@media(max-width:540px){.mark{width:112px}}
+nav{display:flex;flex-wrap:wrap;gap:4px 22px;font:15px Inter,system-ui,sans-serif}
+nav a{color:var(--ink);text-decoration:none;padding:12px 0}
+nav a:hover{color:var(--acc)}
+
+/* Hero: handoff in visuals/hero (pencil drawings beside the headline, specs beneath) */
+.hero .wrap{max-width:1300px}
+.stage{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:4%;align-items:center;padding-block:clamp(16px,3vw,40px) 30px}
+.tag{margin:0;font-weight:500;font-size:clamp(54px,6.15vw,92px);line-height:1.02;letter-spacing:-.048em;max-width:none}
+.tagsub{max-width:29em;font-size:clamp(19px,1.7vw,25px);line-height:1.45;margin-top:24px;color:var(--mute)}
+.figures{display:flex;justify-content:center;align-items:flex-end;gap:3%}
+.figures figure{margin:0;text-align:center;font-family:inherit}
+.figures figure:first-child{width:54%}
+.figures figure:last-child{width:40%}
+.figures img{display:block;width:100%;height:auto;object-fit:contain;object-position:bottom}
+.figures figure:last-child img{height:clamp(280px,36vw,510px)}
+.figures figcaption{font-style:italic;font-size:clamp(15px,1.4vw,20px);margin-top:10px;padding:0;border:0;line-height:1.3}
+.specs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border-block:1px solid var(--rule);padding-block:18px}
+.spec{padding:0 clamp(12px,2.5vw,36px)}
+.spec:first-child{padding-left:0}
+.spec+.spec{border-left:1px solid var(--rule)}
+.spec h2{font-size:clamp(20px,2vw,28px);margin:0;letter-spacing:0;max-width:none}
+.price{margin:5px 0 8px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px}
+.price strong{font-size:clamp(32px,3vw,44px);line-height:1.05;font-weight:500;font-variant-numeric:tabular-nums}
+.price em{font-size:18px}
+.detail{font:15px/1.6 Inter,system-ui,sans-serif;margin:0;color:var(--mute)}
+.service{display:flex;align-items:baseline;flex-wrap:wrap;padding-block:14px 26px;gap:6px 18px;font-size:19px}
+.service small{margin-left:auto;font-size:15px;font-style:italic;color:var(--mute)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .figures img{filter:invert(.94) hue-rotate(180deg)}}
+:root[data-theme=dark] .figures img{filter:invert(.94) hue-rotate(180deg)}
+@media(max-width:760px){
+  .stage{grid-template-columns:minmax(0,1fr);gap:25px;padding-top:30px}
+  .figures{max-width:510px;width:100%;margin:auto}
+  .figures figure:last-child img{height:clamp(240px,53vw,340px)}
+}
+@media(max-width:540px){
+  nav{font-size:13px;gap:6px 12px}
+  .specs{grid-template-columns:minmax(0,1fr);padding:0}
+  .spec{padding:16px 0}
+  .spec+.spec{border-left:0;border-top:1px solid var(--rule)}
+  .service{font-size:17px}
+  .service small{width:100%;margin:2px 0 0}
+}
+.title{border-top:1px solid var(--rule)}
+.title{padding-block:clamp(40px,6vw,72px) 56px}
+h1{margin:0 0 20px;font-weight:600;font-size:clamp(36px,5.2vw,70px);line-height:1.04;letter-spacing:-.02em;max-width:14em}
+.deck{font-size:clamp(20px,2.2vw,24px);line-height:1.4;max-width:30em;margin-bottom:40px}
+.abstract{border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);padding:20px 0;font-size:18px;line-height:1.6}
+.abstract b{display:block;font:600 14px Inter,system-ui,sans-serif;margin-bottom:8px}
+
+section{padding-block:40px 24px}
+h2{margin:0 0 20px;font-weight:600;font-size:clamp(26px,3vw,38px);line-height:1.12;letter-spacing:-.015em;max-width:22em}
+h2 span{color:var(--acc);margin-right:.45em}
+ol.steps{padding-left:26px}
+ol.steps li+li{margin-top:14px}
+
+figure{font-family:Inter,system-ui,sans-serif;margin-block:36px 12px}
+figcaption{font-size:15px;line-height:1.45;padding-bottom:12px;border-bottom:1px solid var(--ink)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+.note{font-size:13.5px;line-height:1.45;color:var(--mute);margin-top:10px}
+
+.stack{min-width:740px;font-size:15.5px;line-height:1.45}
+.stack th{text-align:left;font-weight:600;padding:12px 18px}
+.stack td{padding:14px 18px;border-top:1px solid var(--rule);vertical-align:top}
+.stack th:first-child,.stack td:first-child{padding-left:0;width:30%}
+.stack th:nth-child(2),.stack td:nth-child(2){width:28%}
+.stack .l1{background:var(--tint)}
+.stack small{display:block;font-size:inherit;color:var(--mute)}
+.stack .out{color:var(--mute)}
+.stack .leak td{border-top:1px dashed var(--ink);padding:6px 0;font-size:13.5px;font-weight:600}
+.stack .leak+tr td{border-top:0}
+.stack tr:last-child td{border-bottom:1px solid var(--ink)}
+
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 48px;font-size:15.5px;line-height:1.5}
+.pair>div{padding:18px 0}
+.pair b{display:block;margin-bottom:8px;font-weight:600}
+.pair ol{margin:0;padding-left:20px}
+.pair li+li{margin-top:8px}
+.pair ul{list-style:none;padding:0}
+.pair ul li{border-top:1px solid var(--rule);padding:10px 0;margin:0}
+.closed{border-bottom:1px solid var(--ink)}
+
+.reqs{font-size:15.5px;line-height:1.45}
+.reqs th{text-align:left;font-weight:600;padding:12px 0}
+.reqs td{padding:13px 0;border-top:1px solid var(--rule);vertical-align:top}
+.reqs th:first-child,.reqs td:first-child{width:44%;padding-right:28px}
+.reqs tr:last-child td{border-bottom:1px solid var(--ink)}
+
+.ledger{font-size:16px;font-variant-numeric:tabular-nums}
+.ledger td{padding:13px 0;border-top:1px solid var(--rule)}
+.ledger tr:first-child td{border-top:0}
+.ledger td:last-child{text-align:right;white-space:nowrap;padding-left:16px}
+.ledger .alt td{border-top:0;padding-top:0;color:var(--mute);font-size:14.5px}
+.ledger .sum td{border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);padding:15px 0;font-weight:600}
+.ledger .sum td:last-child{font:600 clamp(19px,2.4vw,24px) 'Source Serif 4',Georgia,serif;white-space:normal}
+
+.qs{list-style:none;padding:0;font-style:italic}
+.qs li{border-top:1px solid var(--rule);padding:9px 0}
+.qs li:last-child{border-bottom:1px solid var(--rule)}
+.pull{font-size:clamp(23px,2.8vw,32px);line-height:1.25;font-weight:600;padding-left:22px;border-left:3px solid var(--acc);margin-block:26px}
+.claims{list-style:none;padding:0}
+.claims li{border-top:1px solid var(--rule);padding:13px 0}
+.claims li:first-child{border-top-color:var(--ink)}
+.claims li:last-child{border-bottom:1px solid var(--ink)}
+.shared{font-style:italic;font-size:22px;line-height:1.4;margin-top:22px}
+
+.close{border-top:1px solid var(--ink);margin-top:40px;padding-block:56px 96px}
+.close .big{font-weight:600;font-size:clamp(28px,4vw,52px);line-height:1.08;letter-spacing:-.02em;max-width:18em;margin-bottom:24px}
+footer{padding-block:20px 32px;font:13px Inter,system-ui,sans-serif;color:var(--mute)}
+</style>
+
+<div class="hero">
+<header class="band"><div class="wrap">
+  <a class="mark" href="/" aria-label="Layer 1, home">Layer&nbsp;1</a>
+  <nav aria-label="Main navigation">
+    <a href="/ledger">Ledger</a>
+    <a href="https://github.com/layer1compute/layer1">GitHub</a>
+  </nav>
+</div></header>
+
+<div class="band"><div class="wrap">
+  <div class="stage">
+    <div class="intro">
+      <h1 class="tag">Turn GPU spend into equity.</h1>
+      <p class="tagsub">Layer 1 sells GPU servers to Bittensor participants at cost, operates them, and offtakes their capacity for the network.</p>
+    </div>
+    <div class="figures">
+      <figure><img src="/hero/b300-server.webp" width="1288" height="922" fetchpriority="high" alt="Pencil illustration of an eight-GPU rackmount server chassis"><figcaption>B300 server</figcaption></figure>
+      <figure><img src="/hero/gb300-nvl72.webp" width="572" height="1536" fetchpriority="high" alt="Pencil illustration of a full-height compute rack"><figcaption>GB300 NVL72</figcaption></figure>
+    </div>
+  </div>
+  <div class="specs">
+    <section class="spec"><h2>B300 server</h2><p class="price"><strong>$530k</strong><em>≈ $66k per GPU</em></p><p class="detail">8 GPUs · 96 CPU cores<br>3 TB RAM · 16 TB NVMe</p></section>
+    <section class="spec"><h2>GB300 NVL72</h2><p class="price"><strong>$6M</strong><em>≈ $83k per GPU</em></p><p class="detail">72 GPUs · 2,592 CPU cores<br>17 TB RAM · 550 TB NVMe</p></section>
+  </div>
+  <aside class="service"><strong>Managed service</strong><span>$1 per GPU-hour</span><span>Colocation, network and operations.</span><small>Illustrative pricing.</small></aside>
+</div></div>
+</div>
+
+<div class="band title"><div class="wrap">
+  <h1>Bittensor's GPU spend builds datacenters.</h1>
+  <p class="deck">Layer 1 is a mechanism for the network to own the infrastructure it consumes.</p>
+  <div class="col abstract">
+    <b>Abstract</b>
+    Bittensor pays for most of its compute with its own emission, and that equity leaves the ecosystem. Compute subnets pay by the hour, so no participant can finance hardware against them. Layer 1 is a subnet that commits to long-term offtakes of GPU capacity that participants own and operate, and distributes that capacity up into the network. Participants build equity in physical assets. The network captures the margin on its own consumption.
+  </div>
+</div></div>
+
+<section class="band" id="problem"><div class="wrap">
+  <h2><span>1</span>The problem</h2>
+  <div class="col">
+    <p>Bittensor loses most of its equity paying for GPUs. That equity leaves our ecosystem and builds datacenters for cloud providers, not for Bittensor or its participants.</p>
+    <p>If all of the equity lands with providers who don't work in Bittensor, then as soon as we stop converting TAO to dollars to pay them, they stop supplying. A Bittensor participant keeps more equity in the ecosystem, because that is where they work.</p>
+    <p>TAO will still be sold to pay for servers. But it is a participant building that equity, and they can return it by adding another server and continuing to compound on our network. If Bittensor consumed its own infrastructure, the people's infrastructure, the network would capture this equity itself.</p>
+  </div>
+  <figure>
+    <figcaption><b>Figure 1.</b> The GPU stack, and who holds each layer. Prices are for B300.</figcaption>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>Layer</th><th>Today</th><th class="l1">With Layer 1</th></tr></thead>
+        <tbody>
+          <tr><td><b>Inference, training, serverless</b><small>$10–25 per GPU-hour on demand</small></td><td>Bittensor subnets</td><td class="l1">Bittensor subnets, unchanged</td></tr>
+          <tr><td><b>GPUaaS on-demand and spot</b><small>$9.50 on demand, $2.50–6.50 spot</small></td><td>Bittensor marketplaces, reselling capacity rented from outside</td><td class="l1">Bittensor marketplaces, buying from Layer 1 in gamma</td></tr>
+          <tr class="leak"><td colspan="3">Today, TAO is sold for dollars here and leaves the network ↓</td></tr>
+          <tr><td><b>GPU-as-a-service offtake</b><small>$3.65–5.25 per GPU-hour, 12 to 60 months</small></td><td class="out">Non-Bittensor clouds hold the long contracts and keep the spread above them</td><td class="l1"><b>Layer 1</b> creates capacity by committing long-term offtakes, distributes it upward, and carries the risk and the surplus over three years: about $400k above the offtake per server.<sup>1</sup></td></tr>
+          <tr><td><b>Physical infrastructure</b><small>GPU servers, colocation, operations</small></td><td class="out">Non-Bittensor clouds own the assets</td><td class="l1"><b>Network participants</b> own and operate the assets and earn the offtake: about $150–210k plus the assets per server.<sup>1</sup></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note"><sup>1</sup> Estimates for one 8× B300 server over 36 months, taken at $4.25 per GPU-hour and distributed at an average of $6.25. December 2026.</p>
+  </figure>
+</div></section>
+
+<section class="band" id="market"><div class="wrap">
+  <h2><span>2</span>Why the offtake market does not serve Bittensor</h2>
+  <div class="col">
+    <p>High-end GPU capacity is built with debt. An operator borrows most of the cost of a cluster, and the lender sets the terms of everything above it. Those terms are designed for a buyer with a credit rating. Bittensor does not have one.</p>
+  </div>
+  <figure>
+    <figcaption><b>Figure 2.</b> What a lender requires before a GPU is switched on.</figcaption>
+    <table class="reqs">
+      <thead><tr><th>Requirement</th><th>What it costs</th></tr></thead>
+      <tbody>
+        <tr><td>25% hardware deposit to enter the production queue</td><td>Operator equity, a bridge loan, or a reseller premium of 5–15%</td></tr>
+        <tr><td>30–50% of the capital from equity</td><td>Raised from the buyer as a 20–30% prepayment</td></tr>
+        <tr><td>Take-or-pay offtake, priced on the buyer's credit</td><td>7–8% for AAA, 10–12% corporate, 12–15% funded startups, above 15% or no loan for everyone else</td></tr>
+        <tr><td>Insurance on residual value and buyer default</td><td>Premiums; a B300 is insured at 15–20% of cost after three years</td></tr>
+        <tr><td>Three months of loan payments held in reserve</td><td>Idle capital</td></tr>
+        <tr><td>A backup operator in case the first fails</td><td>A second operator on retainer</td></tr>
+        <tr><td>Broker</td><td>1–3%</td></tr>
+      </tbody>
+    </table>
+  </figure>
+  <div class="col" style="margin-top:28px">
+    <p>By the time a Bittensor participant emails a cloud provider asking for a B300, all of this is in the price. Miners, subnets and validators all buy GPU hours, and all meet the same terms. An investment-grade buyer pays $3.65 an hour on an offtake. Bittensor pays $9–14 on demand for the same GPU. A participant is asked to prepay 20–30% of the contract. On-chain cash flow and assets are not recognised as credit, so the provider often cannot get the loan at all. Where capacity is offered, the terms favour the supplier: personal guarantees, weak SLA penalties and no spares.</p>
+    <p>None of these costs produces a GPU hour. They buy safety for a lender. A market financing a $3 trillion buildout will not restructure itself for buyers of our size.</p>
+    <p>Remove the loan and most of the structure goes with it. What remains is hardware bought directly from the manufacturer, space and smart hands in a tier 3 datacenter, and an experienced operator. That is what Layer 1 asks its providers to bring. In return, Layer 1 gives them what they need to do it: an offtake that recognises on-chain revenue, collateral held on chain, and terms written for Bittensor rather than for a lender. It is our own model, built around the people who supply and use this network.</p>
+  </div>
+</div></section>
+
+<section class="band" id="mechanism"><div class="wrap">
+  <h2><span>3</span>The mechanism</h2>
+  <div class="col">
+    <p>Layer 1 functions as a compute offtaker, which brings long-term infrastructure into Bittensor. Participants have mostly not taken long-term positions in hardware and offtake contracts, because the incentives on compute subnets work on an hourly basis. The mechanism does four things.</p>
+    <ol class="steps">
+      <li><b>It offtakes long-term GPU capacity from miners.</b> A collateralized smart contract and validators ensure that miners get paid for their full contract and deliver the SLA that is defined.</li>
+      <li><b>It distributes that compute upstream.</b> Into Bittensor via gamma, or resold on demand in the USD marketplaces and returned to the pool through gamma buys.</li>
+      <li><b>It pays miners for managing compute for other miners.</b> Someone needs to buy and own a server. The server needs to be put into a datacenter. Someone needs to deliver an SLA: network, maintenance, on-site. Participants can get involved at any of these levels.</li>
+      <li><b>It lowers the barrier to owning hardware.</b> Buying these machines isn't easy. GPU servers are resold to miners at cost, using existing experience and relationships.</li>
+    </ol>
+    <p><b>How this differs from existing compute subnets.</b> Existing subnets trade point-in-time access to GPUs, which leaves the long-term risk of consumption with each miner. Miners still make long-term investments in hardware and offtakes, but only at small scale, because nothing aggregates and shares that risk. Layer 1 provides the long-term commitments needed to finance GPUs.</p>
+  </div>
+  <figure>
+    <figcaption><b>Figure 3.</b> How a commitment is held. Payment terms, SLA and collateral are defined per contract.</figcaption>
+    <div class="pair closed">
+      <div><b>On chain: a smart contract</b><ol><li>Collateral of 10–30% of the contract value is locked, and released if payments stop.</li><li>The miner's hotkey is attached to the contract, which measures the emission flowing into it. Payments flow through the contract.</li><li>If the miner breaches the SLA, as measured by the validator, the penalties are applied to the contract.</li></ol></div>
+      <div><b>Off chain: a contract with the subnet's operating company</b><ol><li>The required miner emission is paid into a smart contract that keeps track of the contract's progress on chain.</li><li>Alpha from that contract is sold, converted to USD and used to pay the off-chain party.</li></ol></div>
+    </div>
+  </figure>
+</div></section>
+
+<section class="band" id="example"><div class="wrap">
+  <h2><span>4</span>A worked example</h2>
+  <figure style="margin-top:0">
+    <figcaption><b>Figure 4.</b> One 8× B300 server on a 36-month offtake, from the owner's side.</figcaption>
+    <table class="ledger">
+      <tbody>
+        <tr><td>Layer 1 offtake at $4.25 per GPU-hour, no prepay</td><td><b>$893.5k</b></td></tr>
+        <tr><td>Server, 8× B300</td><td>−$500–550k</td></tr>
+        <tr><td>Colocation, operated by the owner</td><td>−$150k</td></tr>
+        <tr class="alt"><td>or an optional managed service from another miner, at $1 per GPU-hour</td><td>−$210k</td></tr>
+        <tr class="sum"><td>The owner clears</td><td>$150–210k + the assets</td></tr>
+      </tbody>
+    </table>
+  </figure>
+  <div class="col" style="margin-top:28px">
+    <p>On the other side of the same server, the on-demand market for B300 is $9.50 per GPU-hour on monthly contracts. Against a $4.25 offtake, the current surplus to the pool is about $30k a month at full utilisation.</p>
+    <p><i>In 36 months, how many of those months will be above the offtake price committed to miners?</i></p>
+    <p>Not all of them. The contract gets paid regardless. Year three is expected to be around breakeven or a loss on the contract, and that is the exchange for a low rate in years one and two.</p>
+  </div>
+</div></section>
+
+<section class="band" id="participants"><div class="wrap">
+  <h2><span>5</span>Participants</h2>
+  <div class="col">
+    <p>Layer 1 miners are critical to Bittensor's long-term success. They are the distributed balance sheet that Bittensor's equity is stored and compounded on. They serve two roles for the network: holding the assets that Bittensor's commodities are built on top of, and operating GPUs to an SLA that bubbles up into those commodities.</p>
+    <div class="pair ui" style="font-size:16px">
+      <div><b>The subnet provides a miner with</b><ul><li>A predictable long-term offtake that is contracted and collateralized</li><li>A standardized model for procurement, operations and financing</li></ul></div>
+      <div><b>And the miner gets</b><ul><li>Tax deductions for buying hardware, where they apply</li><li>Long-term revenue that compounds their equity in physical assets</li></ul></div>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="subnet"><div class="wrap">
+  <h2><span>6</span>What a subnet can own</h2>
+  <div class="col">
+    <p>We have toiled with what Layer 1 should be and what it represents as a subnet on Bittensor. Four questions kept returning.</p>
+    <ul class="qs">
+      <li>How does Bittensor capture and compound its own GPU spend?</li>
+      <li>Who holds title to the real-world assets?</li>
+      <li>Who makes a GPU consumable and backs it with an SLA?</li>
+      <li>What does an alpha represent?</li>
+    </ul>
+    <p class="pull">A subnet cannot own something in the real world, because a subnet is an incentive mechanism, not an entity in the real world.</p>
+    <p>A mechanism doesn't die with the real-world entity that created it, and therefore its balance sheet doesn't live inside that entity. A subnet's equity in the real world lives across the distributed balance sheet of its participants, and it draws on that equity through its mechanism.</p>
+    <p>The mechanism of Layer 1 draws on the long-term investments in physical assets that its participants have made, not a point-in-time arbitrage on industry commodities. Layer 1's distributed equity in real-world assets grows as those assets are compounded and reinvested into the subnet's mechanism.</p>
+    <p>Just like a shareholder or partner in a business selling their equity, participants can leave, and with them their part of the balance sheet. But just as easily, a new participant can take their place.</p>
+  </div>
+</div></section>
+
+<section class="band" id="alpha"><div class="wrap">
+  <h2><span>7</span>So does an alpha represent fractional ownership of a GPU in Bittensor?</h2>
+  <div class="col">
+    <ol class="claims">
+      <li>An alpha's value comes from the TAO in the subnet's pool.</li>
+      <li>Layer 1 creates GPU capacity by incentivizing participants to own and operate GPU assets for the subnet.</li>
+      <li>Bittensor buys GPU capacity from Layer 1 with gamma, which puts TAO into the pool.</li>
+      <li>Participants are paid in alpha, measured in USD, for the capacity they deliver under their contracts.</li>
+      <li>Over the life of the assets, the pool's surplus is the gap between what the network pays to consume those GPU-hours and what Layer 1 commits to participants to get them to invest in the infrastructure. <i>This is the rate.</i></li>
+      <li>On some days the commitment will be more than the assets earn for the subnet. Over the full term, participants and the subnet are making the same bet: that creating a GPU-hour costs less than consuming one.</li>
+      <li>The surplus grows as participants build equity in the assets and add more to the network. <i>This is the compounding.</i></li>
+    </ol>
+    <p class="shared">The subnet and the participants share the value created from the capital risk and operation of the assets.</p>
+  </div>
+</div></section>
+
+<section class="band" id="limits"><div class="wrap">
+  <h2><span>8</span>Limits</h2>
+  <div class="col">
+    <p><b>Resale will fall below the offtake rate at times.</b> Most likely in year three. The contract gets paid regardless, and the pool carries that period.</p>
+    <p><b>The capacity to commit is finite.</b> If the alpha price falls, the credit available to pay miners falls with it. Commitments are never taken to 100% of that capacity, and revenue constantly offsets the alpha that is sold, which keeps payouts price-neutral while revenue covers them.</p>
+    <p><b>Terms are not uniform.</b> Smart contracts are programmable, and a real-world contract can say anything. Payment terms, SLA, collateral, default and exit are defined per contract, based on the needs of each party.</p>
+    <p><b>The figures are estimates.</b> Every dollar amount on this page is an example for one 8× B300 server, not an offer.</p>
+  </div>
+</div></section>
+
+<div class="band"><div class="wrap close">
+  <p class="big">Layer 1 is a mechanism that builds Bittensor's datacenters.</p>
+  <p class="col">If you want to own or operate hardware for the network, or to consume its capacity, find us in the Layer 1 channel in the <a href="https://discord.gg/bittensor">Bittensor Discord</a>.</p>
+</div></div>
+

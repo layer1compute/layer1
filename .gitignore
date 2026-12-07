@@ -1,0 +1,10 @@
+.env
+.env.*
+*.pem
+keys/
+.dev.vars
+.wrangler/
+node_modules/
+.DS_Store
+subnet/worker/public/
+site/index.html
