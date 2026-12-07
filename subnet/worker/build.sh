@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 sh ../../site/build.sh >/dev/null
-cp ../../site/index.html public/index.html
+mkdir -p public && cp ../../site/index.html public/index.html
 mkdir -p public/hero public/brand && cp ../../visuals/hero/*.webp public/hero/
 cp ../../visuals/brand/l1-monogram-*.png ../../visuals/brand/layer1-wordmark-half.png public/brand/ && cp ../../visuals/brand/favicon.ico public/favicon.ico
 rm -f public/ledger.html
