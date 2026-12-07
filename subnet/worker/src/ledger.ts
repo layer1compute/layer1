@@ -84,7 +84,15 @@ export interface WeightRow {
   u16: number;
 }
 
-const ts = (d: string) => Date.parse(d + "T00:00:00Z");
+/**
+ * Milliseconds for a YYYY-MM-DD date, or NaN if it isn't a real calendar date. JavaScript's
+ * own parser rolls 2026-02-31 over to March 3; that would silently move accrual, so an
+ * impossible date becomes NaN here and the validator falls back to the treasury.
+ */
+const ts = (d: string) => {
+  const t = /^\d{4}-\d{2}-\d{2}$/.test(d) ? Date.parse(d + "T00:00:00Z") : NaN;
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d ? t : NaN;
+};
 
 export function accrued(o: Obligation, nowMs: number): number {
   if (o.status !== "active") return 0;

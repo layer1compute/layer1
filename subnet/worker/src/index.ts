@@ -1,5 +1,6 @@
 import { adminActor, type AuthEnv } from "./auth";
 import { runValidator, type ValidatorEnv } from "./validator";
+import { parseRegistry, realDate } from "./guard";
 import { addMonths, computeWeights, HOURS_PER_MONTH, priceUsd, standing, type Delivered, type Inputs, type Obligation, type Payee } from "./ledger";
 
 export interface Env extends AuthEnv, ValidatorEnv {
@@ -12,7 +13,19 @@ export interface Env extends AuthEnv, ValidatorEnv {
 }
 
 const SS58 = /^5[1-9A-HJ-NP-Za-km-z]{47}$/;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DATE = { test: (s: string) => realDate(s) }; // real calendar dates only (rejects 2026-02-31)
+const MAX_USD = 10_000_000; // sanity cap on any single amount
+const DAY = 86_400_000;
+/** A date within [today - 90 days, today + 366 days]: catches typos like 1970 or 2062. */
+const sensibleDate = (s: string) => {
+  const t = Date.parse(s + "T00:00:00Z"), now = Date.now();
+  return realDate(s) && t >= now - 90 * DAY && t <= now + 366 * DAY;
+};
+const amountOk = (n: number) => Number.isFinite(n) && n > 0 && n <= MAX_USD;
+/** Hotkeys the validator may pay (deployed config). Empty registry = no early check. */
+const payable = (env: Env) => {
+  try { return parseRegistry(env.PAYABLE, Number(env.CAP_MULT) || 2); } catch { return new Map(); }
+};
 
 const json = (data: unknown, status = 200, extra: Record<string, string> = {}) =>
   new Response(JSON.stringify(data, null, 2), {
@@ -110,6 +123,8 @@ function parsePayees(b: Record<string, unknown>, env: Env): { hotkey: string; sh
     if (!(share > 0) || !Number.isFinite(share)) return "each payee share must be > 0";
     if (hotkey === env.TREASURY_HOTKEY || hotkey === env.EXPENSE_HOTKEY) return "a contract cannot pay the treasury or expense hotkey";
     if (out.some((p) => p.hotkey === hotkey)) return "a hotkey can appear once per contract";
+    const reg = payable(env);
+    if (reg.size && !reg.has(hotkey)) return `hotkey ${hotkey} is not in the payable registry (PAYABLE in wrangler.jsonc); add it there and deploy first`;
     out.push({ hotkey, share });
   }
   return out.sort((x, y) => y.share - x.share);
@@ -170,22 +185,22 @@ async function adminCreateObligation(req: Request, env: Env, actor: string): Pro
     if (b.usd_gpu_hour != null && b.gpus != null) {
       rate = Number(b.usd_gpu_hour);
       gpus = Number(b.gpus);
-      if (!(rate > 0) || !Number.isInteger(gpus) || gpus <= 0) return bad("usd_gpu_hour > 0 and gpus a whole number");
+      if (!(rate > 0) || rate > 1000 || !Number.isInteger(gpus) || gpus <= 0 || gpus > 100_000) return bad("usd_gpu_hour in (0, 1000] and gpus a whole number up to 100,000");
       usdMonthly = Math.round(rate * gpus * HOURS_PER_MONTH * 100) / 100;
     } else {
       usdMonthly = Number(b.usd_monthly);
-      if (!(usdMonthly > 0)) return bad("give usd_gpu_hour and gpus, or usd_monthly");
+      if (!amountOk(usdMonthly)) return bad(`give usd_gpu_hour and gpus, or usd_monthly in (0, ${MAX_USD}]`);
     }
     if (stage === "active") {
-      if (!start || !DATE.test(start)) return bad("an active contract needs start_date YYYY-MM-DD");
+      if (!start || !sensibleDate(start)) return bad("an active contract needs a start_date YYYY-MM-DD within the last 90 days or the next year");
       end = addMonths(start, term);
     } else start = null;
   } else {
     hotkey = env.EXPENSE_HOTKEY;
     payees = [{ hotkey, share: 1 }];
     usdAmount = Number(b.usd_amount);
-    if (!(usdAmount > 0)) return bad("usd_amount must be > 0");
-    if (!start || !DATE.test(start)) return bad("start_date must be YYYY-MM-DD");
+    if (!amountOk(usdAmount)) return bad(`usd_amount must be in (0, ${MAX_USD}]`);
+    if (!start || !sensibleDate(start)) return bad("start_date must be YYYY-MM-DD within the last 90 days or the next year");
   }
   const r = await env.DB.prepare(
     `INSERT INTO obligations (kind, stage, hotkey, title, counterparty, category, usd_monthly, usd_amount, gpus, usd_gpu_hour, term_months, start_date, end_date, memo, doc_url, doc_sha256, created_by)
@@ -215,6 +230,7 @@ async function adminStage(req: Request, env: Env, actor: string, id: number): Pr
   if (!o) return bad("no such contract", 404);
   const date = b.date ?? new Date().toISOString().slice(0, 10);
   if (!DATE.test(date)) return bad("date must be YYYY-MM-DD");
+  if (to === "active" && b.date && !sensibleDate(date)) return bad("activation date must be within the last 90 days or the next year");
   let start = o.start_date, end = o.end_date;
   if (to === "sourcing" || to === "signed") { start = null; end = null; }
   if (to === "active") { start = b.date ? date : start ?? date; end = addMonths(start, o.term_months); }
@@ -255,6 +271,12 @@ async function adminUpdate(req: Request, env: Env, id: number): Promise<Response
     newPayees = parsed;
   }
   for (const k of ["usd_monthly", "usd_amount", "gpus", "usd_gpu_hour", "term_months"]) if (next[k] != null) next[k] = Number(next[k]);
+  for (const k of ["usd_monthly", "usd_amount"]) if (next[k] != null && !amountOk(next[k] as number)) return bad(`${k} must be in (0, ${MAX_USD}]`);
+  if (next.usd_gpu_hour != null && !((next.usd_gpu_hour as number) > 0 && (next.usd_gpu_hour as number) <= 1000)) return bad("usd_gpu_hour must be in (0, 1000]");
+  if (next.gpus != null && !(Number.isInteger(next.gpus) && (next.gpus as number) > 0 && (next.gpus as number) <= 100_000)) return bad("gpus must be a whole number up to 100,000");
+  if (next.term_months != null && !(Number.isInteger(next.term_months) && (next.term_months as number) > 0 && (next.term_months as number) <= 120)) return bad("term_months must be 1-120");
+  if (next.start_date != null && !sensibleDate(String(next.start_date))) return bad("start_date must be within the last 90 days or the next year");
+  if (next.doc_url != null && !String(next.doc_url).startsWith("https://")) return bad("doc_url must be https");
   const rate = (next.usd_gpu_hour ?? o.usd_gpu_hour) as number | null, gpus = (next.gpus ?? o.gpus) as number | null;
   if (("usd_gpu_hour" in next || "gpus" in next) && rate && gpus) next.usd_monthly = Math.round(rate * gpus * HOURS_PER_MONTH * 100) / 100;
   if ("term_months" in next && !("end_date" in next) && o.start_date) next.end_date = addMonths(String(next.start_date ?? o.start_date), Number(next.term_months));

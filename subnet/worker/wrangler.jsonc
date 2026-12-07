@@ -3,7 +3,8 @@
   "name": "layer1",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
-  "workers_dev": true,
+  "workers_dev": false,
+  "preview_urls": false,
   "routes": [
     { "pattern": "layer1compute.com", "custom_domain": true },
     { "pattern": "www.layer1compute.com", "custom_domain": true }
@@ -28,7 +29,14 @@
     "VALIDATOR_HOTKEY": "5GTD2bKmmHyGHSfpDzRcqxo3qajnVJ5hRX4F2rMei1UAQ8hd",
     "SET_INTERVAL_BLOCKS": "300",
     "SET_WEIGHTS": "0",
-    "WEIGHTS_TTL_SEC": "7200"
+    "WEIGHTS_TTL_SEC": "7200",
+    // Payable registry: the ONLY hotkeys the validator may pay, each checked against its
+    // expected on-chain owner coldkey and capped per day (max_usd_month / 30.44 x CAP_MULT,
+    // or max_usd_day). Changing this needs a deploy, so the admin token alone can't
+    // redirect emission. Everything else goes to the treasury.
+    "TREASURY_COLDKEY": "5Cwe3sVicsJ7opGVZQF2FheHt85erekMoE16nSa8KPFsdbTb",
+    "CAP_MULT": "2",
+    "PAYABLE": "[{\"label\":\"layer1miner (contract 1)\",\"hotkey\":\"5Fed7xsuF6rgastrwcsruftDddyFN8b7iCar65aBowrwsqTH\",\"coldkey\":\"5G3z6BPo3T6KfeMuZkR3crR9kEfvXLpG6gZLiRnrpknU5xVL\",\"max_usd_month\":52560},{\"label\":\"layer1expense\",\"hotkey\":\"5CoemHKrDcWGJF15KqLkm3MxQDWyCZbBrP6zhnng5zeZdYvg\",\"coldkey\":\"5H9efLa2uF7iqjsBDBaqLXq2SeYBfs9pEvqqU6ey9ZDsXkc9\",\"max_usd_day\":10000}]"
   }
   // Secrets (wrangler secret put): ADMIN_TOKEN, VALIDATOR_HOTKEY_SEED
 }

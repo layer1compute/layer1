@@ -14,6 +14,7 @@ import { getWsProvider } from "polkadot-api/ws-provider";
 import { withLegacy } from "@polkadot-api/legacy-provider";
 import * as sr from "@scure/sr25519";
 import { computeWeights, minerIncentive, splitDelivery, standing, type Delivered, type Inputs, type Obligation, type Payee } from "./ledger";
+import { failSafe, guardRows, parseRegistry, rowsValid } from "./guard";
 
 export interface ValidatorEnv {
   DB: D1Database;
@@ -26,7 +27,13 @@ export interface ValidatorEnv {
   VALIDATOR_HOTKEY_SEED?: string; // secret: 0x mini-secret (the hotkey file's secretSeed)
   SET_INTERVAL_BLOCKS: string; // minimum blocks between our weight sets
   SET_WEIGHTS: string; // "1" to submit, anything else = dry run
+  PAYABLE?: string; // JSON [{hotkey, coldkey, max_usd_month|max_usd_day, label}]: the only hotkeys we may pay
+  CAP_MULT?: string; // per-day cap = max_usd_month / 30.44 x CAP_MULT (default 2)
+  TREASURY_COLDKEY?: string; // expected on-chain owner of TREASURY_HOTKEY
 }
+
+/** The all-zero account: what SubtensorModule.Owner returns for a hotkey nobody has claimed. */
+const NO_OWNER = "5C4hrfjw9DjXZTzV3MwzrrAr9P1MJhSrvWGWqi1eSuyUpnhM";
 
 const RAO = 1e9;
 const BLOCKS_PER_DAY = 7200;
@@ -186,42 +193,70 @@ export async function runValidator(env: ValidatorEnv): Promise<void> {
       const minGap = Math.max(num(rateLimit) + 1, Number(env.SET_INTERVAL_BLOCKS) || 300);
       if (sinceLast < minGap) return; // quiet: nothing due
 
-      const ledger = await loadLedger(env);
-      const inputs: Inputs | null = movingPrice > 0 && taoUsd > 0
-        ? { block, miner_alpha_per_day: minerAlphaPerDay, moving_price_tao: movingPrice, tao_usd: taoUsd }
-        : null;
-      const { rows } = computeWeights({
-        ...ledger,
-        inputs,
-        treasuryHotkey: env.TREASURY_HOTKEY,
-        nowMs: Date.now(),
-        catchupDays: Number(env.CATCHUP_DAYS) || 1,
-      });
+      // Treasury first: it is where everything unpayable goes. If it isn't registered (or
+      // isn't ours) we can't set weights safely at all, so leave the chain as it is and say so.
+      const treasuryUid = uidOf.get(env.TREASURY_HOTKEY);
+      const ownerOf = async (hk: string): Promise<string | null> => {
+        const o = await q.Owner.getValue(hk, at);
+        return o && o !== NO_OWNER ? String(o) : null;
+      };
+      if (treasuryUid === undefined) {
+        await log(env, block, "weights", false, "treasury hotkey is not registered on the subnet; weights not set");
+        return;
+      }
+      if (env.TREASURY_COLDKEY && (await ownerOf(env.TREASURY_HOTKEY)) !== env.TREASURY_COLDKEY) {
+        await log(env, block, "weights", false, "treasury hotkey's on-chain owner is not TREASURY_COLDKEY; weights not set");
+        return;
+      }
+
+      // Ledger -> rows -> guards. Anything invalid or unexpected falls back to 100% treasury,
+      // which is always safe and easy to correct later (what's owed stays owed).
+      let rows: Array<{ hotkey: string; role: string; u16: number }>;
+      let guard: Record<string, unknown> = {};
+      try {
+        const ledger = await loadLedger(env);
+        const inputs: Inputs | null = movingPrice > 0 && taoUsd > 0
+          ? { block, miner_alpha_per_day: minerAlphaPerDay, moving_price_tao: movingPrice, tao_usd: taoUsd }
+          : null;
+        const computed = computeWeights({
+          ...ledger,
+          inputs,
+          treasuryHotkey: env.TREASURY_HOTKEY,
+          nowMs: Date.now(),
+          catchupDays: Number(env.CATCHUP_DAYS) || 1,
+        });
+        if (!rowsValid(computed.rows) || !Number.isFinite(computed.budget_usd_day)) throw new Error("ledger produced invalid weights (bad date or amount?)");
+        const registry = parseRegistry(env.PAYABLE, Number(env.CAP_MULT) || 2);
+        const paid = computed.rows.map((r) => r.hotkey).filter((h) => h !== env.TREASURY_HOTKEY);
+        const owners = new Map(await Promise.all(paid.map(async (h) => [h, await ownerOf(h)] as const)));
+        const g = guardRows({ rows: computed.rows, treasuryHotkey: env.TREASURY_HOTKEY, registry, owners, budgetUsdDay: computed.budget_usd_day });
+        if (!rowsValid(g.rows)) throw new Error("guarded weights invalid");
+        rows = g.rows;
+        if (g.blocked.length || g.capped.length) guard = { blocked: g.blocked, capped: g.capped };
+      } catch (e) {
+        rows = failSafe(env.TREASURY_HOTKEY);
+        guard = { fallback: String((e as Error)?.message ?? e).slice(0, 300) };
+      }
       // Map to UIDs. A hotkey that is not registered can't be paid: its share goes to
       // the treasury and stays owed. Never weight our own UID.
       const byUid = new Map<number, number>();
       const unpaid: string[] = [];
       for (const r of rows) {
         const uid = uidOf.get(r.hotkey);
-        const target = uid === undefined || uid === myUid ? uidOf.get(env.TREASURY_HOTKEY) : uid;
+        const target = uid === undefined || uid === myUid ? treasuryUid : uid;
         if (uid === undefined) unpaid.push(r.hotkey);
-        if (target === undefined) continue;
         byUid.set(target, (byUid.get(target) ?? 0) + r.u16);
-      }
-      if (byUid.size === 0) {
-        await log(env, block, "weights", false, "no registered target (treasury hotkey not registered?)");
-        return;
       }
       const dests = [...byUid.keys()].sort((a, b) => a - b);
       const weights = dests.map((u) => byUid.get(u)!);
-      const detail = { dests, weights, unpaid, since_last: sinceLast, n: num(n) };
+      const detail = { dests, weights, unpaid, ...guard, since_last: sinceLast, n: num(n) };
       if (env.SET_WEIGHTS !== "1") {
         await log(env, block, "weights-dry-run", true, detail);
         return;
       }
       const tx = api.tx.SubtensorModule.set_weights({ netuid, dests, weights, version_key: 0n });
       const res = await tx.signAndSubmit(signerFrom(env), { at: "best" });
-      await log(env, block, "weights", res.ok, { ...detail, tx: res.txHash, block_hash: res.block?.hash, events: res.ok ? undefined : res.dispatchError });
+      await log(env, block, "weights", res.ok && !("fallback" in guard) && !("blocked" in guard), { ...detail, tx: res.txHash, block_hash: res.block?.hash, events: res.ok ? undefined : res.dispatchError });
     });
   } catch (e) {
     await log(env, block, "error", false, String((e as Error)?.stack ?? e).slice(0, 2000));
