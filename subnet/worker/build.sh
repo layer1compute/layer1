@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 sh ../../site/build.sh >/dev/null
-mkdir -p public && cp ../../site/index.html public/index.html
+mkdir -p public/hero public/brand && cp ../../site/index.html public/index.html
 cp ../../site/static/robots.txt ../../site/static/sitemap.xml ../../site/static/404.html ../../site/static/_headers public/
 # The agent version of the site (see site/agents.md): overview, essay, and both in one file.
 cp ../../site/llms.txt ../../site/llms-full.txt ../../site/essay.md public/
