@@ -9,7 +9,7 @@ cp ../../site/static/robots.txt ../../site/static/sitemap.xml ../../site/static/
 cp ../../site/llms.txt public/ && rm -f public/llms-full.txt public/essay.md
 [ -f ../../visuals/brand/og.png ] && cp ../../visuals/brand/og.png public/brand/og.png
 mkdir -p public/hero public/brand && cp ../../visuals/hero/*.webp public/hero/
-cp ../../visuals/brand/l1-monogram-*.png ../../visuals/brand/layer1-wordmark-half.png public/brand/ && cp ../../visuals/brand/favicon.ico public/favicon.ico
+cp ../../visuals/brand/l1-monogram-*.png ../../visuals/brand/layer1-wordmark-half.png ../../visuals/brand/layer1-icon-*.png ../../visuals/brand/layer1-lockup-half.png public/brand/ && cp ../../visuals/brand/favicon-mark.ico public/favicon.ico
 rm -f public/ledger.html
 rm -f public/contracts.html public/expenses.html public/buybacks.html public/emission.html
 cp pages/ledger.tpl.html public/ledger.html

@@ -4,18 +4,31 @@ Layer 1 is a Bittensor subnet for physical infrastructure. It creates GPU capaci
 
 Website and public ledger: https://layer1compute.com
 
-## What is in this repository
+## How to take part
 
-| Path | What it is |
-|---|---|
-| `subnet/worker/` | The Cloudflare Worker that runs the subnet: the validator, the ledger database and API, and the website. |
-| `subnet/worker/src/validator.ts` | The validator. It runs every 5 minutes, records each epoch, and sets weights. |
-| `subnet/worker/src/ledger.ts` | The ledger math: what each hotkey is owed and the weights that repay it. |
-| `subnet/worker/migrations/` | The D1 (SQLite) schema. |
-| `subnet/worker/pages/` | The ledger page served at `/ledger`. |
-| `subnet/admin.mjs` | Command-line tool the subnet operator uses to record contracts, expenses, gamma purchases and burns. |
-| `site/` | Source of the landing page. |
-| `visuals/` | Illustrations and brand files used by the site. |
+Nobody outside the Layer 1 team runs this code. There is no miner program and no validator software to install. The code is published so the ledger and the weights can be checked against https://layer1compute.com/ledger.
+
+### GPU owners and operators (miners)
+
+Participants are paid under a contract, not for running software.
+
+1. Contact the team in the Layer 1 channel in the Bittensor Discord. It helps to say which hardware is of interest (B300 server or GB300 NVL72), whether you have colocation or want the managed service, and the contract length you have in mind.
+2. Terms are agreed per contract: hardware, rate, length, SLA and collateral.
+3. The contract names the hotkeys it pays, and the participant registers them on the subnet.
+4. Once the contract is active, the validator's weights pay what it is owed out of miner emission, and every payment appears on the public ledger.
+
+Registering a hotkey without a contract earns no miner emission.
+
+### Validators
+
+Layer 1 uses Null consensus. One validator, the subnet owner's, sets weights. Every other validator earns dividends in proportion to stake and sets no weights.
+
+- Root validators with auto-parenting on need to do nothing.
+- Any other validator registers a hotkey on the subnet and holds or attracts alpha stake.
+
+### Stakers
+
+Stake alpha to any registered hotkey. Dividends are paid in proportion to stake.
 
 ## How the ledger works
 
@@ -30,18 +43,18 @@ Contracts move through four stages: sourcing → signed → active → complete.
 
 Everything the ledger holds is public at `GET /api/ledger` and shown at https://layer1compute.com/ledger.
 
-## Running it
+## What is in this repository
 
-From `subnet/worker/`:
-
-```sh
-npm install
-npm test                    # ledger math tests
-sh build.sh                 # builds public/ from site/ and pages/
-npx wrangler dev --local    # local Worker; put secrets in .dev.vars
-```
-
-The Worker needs two secrets, `ADMIN_TOKEN` and `VALIDATOR_HOTKEY_SEED`. Neither is in this repository. The validator stays idle until `NETUID` is set in `wrangler.jsonc`, and it only logs what it would do until `SET_WEIGHTS` is `"1"`.
+| Path | What it is |
+|---|---|
+| `subnet/worker/` | The Cloudflare Worker that runs the subnet: the validator, the ledger database and API, and the website. |
+| `subnet/worker/src/validator.ts` | The validator. It runs every 5 minutes, records each epoch, and sets weights. |
+| `subnet/worker/src/ledger.ts` | The ledger math: what each hotkey is owed and the weights that repay it. |
+| `subnet/worker/migrations/` | The D1 (SQLite) schema. |
+| `subnet/worker/pages/` | The ledger page served at `/ledger`. |
+| `subnet/admin.mjs` | Command-line tool the subnet operator uses to record contracts, expenses, gamma purchases and burns. |
+| `site/` | Source of the landing page. |
+| `visuals/` | Illustrations and brand files used by the site. |
 
 ## Contact
 
