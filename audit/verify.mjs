@@ -84,8 +84,10 @@ console.log("\nHotkeys (alpha received as miner incentive, valued at each epoch'
 const openByHotkey = new Map((O.providers ?? []).map((p) => [p.hotkey, p]));
 for (const h of L.hotkeys) {
   console.log(`  ${h.role.padEnd(8)} ${h.hotkey}  ${usd(h.delivered_usd)}  ${h.delivered_alpha.toFixed(4)} alpha`);
-  if (h.role === "contract" || h.role === "expense") check(`${short(h.hotkey)} paid under obligations`, paidByHotkey.get(h.hotkey) ?? 0, h.delivered_usd, USD_TOL);
-  if (h.role === "open" && openByHotkey.has(h.hotkey)) check(`${short(h.hotkey)} open paid_usd`, openByHotkey.get(h.hotkey).paid_usd, h.delivered_usd, USD_TOL);
+  // A hotkey can be a contract payee and a node provider at once: what it received is the sum of both.
+  const asProvider = openByHotkey.get(h.hotkey)?.paid_usd ?? 0;
+  if (h.role === "contract" || h.role === "expense") check(`${short(h.hotkey)} paid under obligations${asProvider ? " + as a node provider" : ""}`, (paidByHotkey.get(h.hotkey) ?? 0) + asProvider, h.delivered_usd, USD_TOL);
+  if (h.role === "open" && openByHotkey.has(h.hotkey)) check(`${short(h.hotkey)} open paid_usd`, asProvider, h.delivered_usd, USD_TOL);
 }
 
 // ---- 3. Open tier (node providers)

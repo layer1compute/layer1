@@ -57,8 +57,8 @@ export interface Delivered {
 
 /** What one payee should still receive under one obligation. */
 export interface Claim {
-  obligation_id: number;
-  kind: Kind;
+  obligation_id: number; // -1 = what a hotkey is owed as a node provider (open tier)
+  kind: Kind | "open";
   hotkey: string;
   want_usd: number;
 }
@@ -168,7 +168,10 @@ export function splitDelivery(hotkey: string, claims: Claim[], lastObligationId 
   const mine = claims.filter((c) => c.hotkey === hotkey);
   if (!mine.length) return [{ obligation_id: lastObligationId, frac: 1 }];
   const total = mine.reduce((s, c) => s + c.want_usd, 0);
-  if (total <= 0) return [{ obligation_id: Math.min(...mine.map((c) => c.obligation_id)), frac: 1 }];
+  if (total <= 0) {
+    const ids = mine.map((c) => c.obligation_id).filter((id) => id > 0);
+    return [{ obligation_id: ids.length ? Math.min(...ids) : mine[0].obligation_id, frac: 1 }]; // a contract before the open tier
+  }
   const out = new Map<number, number>();
   for (const c of mine) if (c.want_usd > 0) out.set(c.obligation_id, (out.get(c.obligation_id) ?? 0) + c.want_usd / total);
   return [...out].map(([obligation_id, frac]) => ({ obligation_id, frac }));

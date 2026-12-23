@@ -174,6 +174,12 @@ describe("splitDelivery", () => {
   it("credits the first obligation when nothing is wanted", () => {
     expect(splitDelivery(E, [claim(11, 0), claim(10, 0)])).toEqual([{ obligation_id: 10, frac: 1 }]);
   });
+  it("splits a hotkey that is both a contract payee and an open-tier provider by what each is owed", () => {
+    const open = { obligation_id: -1, kind: "open" as const, hotkey: E, want_usd: 100 };
+    expect(splitDelivery(E, [claim(10, 300), open])).toEqual([{ obligation_id: 10, frac: 0.75 }, { obligation_id: -1, frac: 0.25 }]);
+    // nothing owed anywhere: the contract, not the open tier, is credited
+    expect(splitDelivery(E, [claim(10, 0), { ...open, want_usd: 0 }])).toEqual([{ obligation_id: 10, frac: 1 }]);
+  });
   it("credits a replaced payee's payment to the contract it was last paid under", () => {
     expect(splitDelivery("5Old", [claim(10, 300)], 7)).toEqual([{ obligation_id: 7, frac: 1 }]);
     expect(splitDelivery(T, [claim(10, 300)])).toEqual([{ obligation_id: 0, frac: 1 }]);
