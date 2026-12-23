@@ -55,7 +55,7 @@ All are GET, need no key, and return `access-control-allow-origin: *`.
 
 ### 3.2 `/api/open/status`
 
-`rate`, `ramp_hours`, `period_minutes`, `pay` (`"on"` since 2026-12-23 16:05 UTC), and `providers[]`, each with `hotkey, earned_usd, paid_usd, paid_alpha, owed_usd, forfeit_usd` and `nodes[{id, gpu_model, gpus, state, reason, run, breaks}]`. `run` is `null` or `{since, uptime_hours, weight}`. [providers/PROVIDERS.md](providers/PROVIDERS.md) explains each field and node state.
+`rate`, `ramp_hours`, `period_minutes`, `pay` (`"on"` since 2026-12-23 16:05 UTC), `slots` (`{total, used, open}`: live nodes against the node limit), and `providers[]`, each with `hotkey, earned_usd, paid_usd, paid_alpha, owed_usd, forfeit_usd` and `nodes[{id, gpu_model, gpus, state, reason, run, breaks}]`. `run` is `null` or `{since, uptime_hours, weight}`. [providers/PROVIDERS.md](providers/PROVIDERS.md) explains each field and node state.
 
 ### 3.3 `validator_runs` actions
 

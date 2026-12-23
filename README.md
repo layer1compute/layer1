@@ -21,7 +21,7 @@ Website: https://layer1compute.com · Ledger: https://layer1compute.com/ledger
 
 | Who | How |
 |---|---|
-| **Node providers** | Anyone with an 8x NVIDIA B300 node can add it, with no contract, and be paid $5 per GPU-hour ($40 an hour per node) after a 6-hour ramp. Register a hotkey on subnet 135, claim the node with one command, and add Layer 1's SSH key. Layer 1 validates the node, then puts it to use. Pay is live and runs through the validator's weights. Guide: [providers/PROVIDERS.md](providers/PROVIDERS.md). |
+| **Node providers** | Anyone with an 8x NVIDIA B300 node can add it, with no contract, and be paid $5 per GPU-hour ($40 an hour per node) after a 6-hour ramp. Register a hotkey on subnet 135, claim the node with one command, and add Layer 1's SSH key. Layer 1 validates the node, then puts it to use. The number of nodes accepted at once is limited: `slots` in `/api/open/status` shows how many are open, and the first node accepted takes an open slot. Pay is live and runs through the validator's weights. Guide: [providers/PROVIDERS.md](providers/PROVIDERS.md). |
 | **GPU owners and operators under contract** | Larger deployments are paid under a contract. Contact the team in the Layer 1 channel of the Bittensor Discord (https://discord.gg/bittensor). |
 | **Stakers and validators** | Stake alpha to any registered hotkey on subnet 135. Validators other than Layer 1's set no weights and earn dividends in proportion to stake. |
 

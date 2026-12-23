@@ -64,7 +64,16 @@ Each hour, the validator sets weights on subnet 135 so that every hotkey's miner
 
 That's all. Layer 1 then validates the node and puts it to use. This usually takes under an hour. Check progress with the status command below.
 
-If Layer 1 can't reach the node within 6 hours of the claim, the claim lapses and you can claim again.
+If Layer 1 can't reach the node within 1 hour of the claim, the claim lapses and you can claim again.
+
+## Slots
+
+The number of nodes Layer 1 accepts at once is limited. It is `slots` in `/api/open/status`: `total`, `used` (nodes live now) and `open`. A slot is taken when a node is accepted and starts earning, not when it is claimed.
+
+- While a slot is open, anyone can claim, and several nodes may be set up at the same time.
+- The first node to be accepted takes the slot. The other nodes being set up are then removed. Claim again when a slot opens.
+- While every slot is taken, new claims are refused.
+- A slot opens again when its node goes offline, fails, is removed or leaves. That node competes for the slot again like any other when it comes back.
 
 ## After you add it: hands off
 
@@ -101,6 +110,7 @@ This prints the JSON from `https://layer1compute.com/api/open/status?hotkey=<hot
 | `rate` | USD per GPU-hour by model, e.g. `{"B300": 5}` |
 | `ramp_hours`, `period_minutes` | The ramp length and the pay period |
 | `pay` | `"on"`: owed amounts are paid through the weights |
+| `slots` | `total` nodes accepted at once, `used` (live now) and `open`. See Slots above |
 | `providers[].earned_usd` | Everything the hotkey has earned |
 | `providers[].paid_usd`, `paid_alpha` | What it has been paid, in USD at each epoch's price and in alpha |
 | `providers[].owed_usd` | `earned - paid - forfeited`: what the weights are paying now |
@@ -115,7 +125,7 @@ This prints the JSON from `https://layer1compute.com/api/open/status?hotkey=<hot
 
 | State | Meaning |
 |---|---|
-| `claimed` | The claim is accepted. Layer 1 has not yet reached and checked the node. Lapses after 6 hours. |
+| `claimed` | The claim is accepted. Layer 1 has not yet reached and checked the node. Lapses after 1 hour. |
 | `onboarding` | Layer 1 is validating the node. A live node returns here after a break, then goes live again with a new run. |
 | `live` | Validated and in use. It earns pay. Its GPU IDs are registered to it, so no other node with the same GPUs can go live while it is live. |
 | `removed` | Out, with everything earned kept: you left, the claim lapsed, the node was unreachable for 6 hours, the hardware was not 8x B300, or the GPUs came back under a new claim. |
