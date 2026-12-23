@@ -6,9 +6,10 @@
 //   expense:  usd_amount owed in full from its date; always paid to the expense hotkey.
 // Each epoch the validator records the alpha each hotkey received and credits it to an
 // obligation at that epoch's price, so payments are tracked per obligation, not per hotkey.
-// Owed = accrued - paid. Weights pay owed back over CATCHUP_DAYS, contracts first, then
-// expenses; the treasury takes whatever is left. Price moves self-correct: a cheaper alpha
-// raises the weight.
+// Owed = accrued - paid. Weights pay owed back over CATCHUP_DAYS, contracts first, then the
+// open tier (node providers), then expenses; the treasury row takes whatever is left. On chain
+// that remainder is weighted to the owner UID and burned. Price moves self-correct: a cheaper
+// alpha raises the weight.
 
 export const DAY_MS = 86_400_000;
 export const MONTH_DAYS = 30.4375; // 365.25 / 12
@@ -35,7 +36,7 @@ export interface Obligation {
 export interface Inputs {
   block: number;
   miner_alpha_per_day: number; // alpha emitted to miners per day on the subnet
-  moving_price_tao: number; // SubnetMovingPrice, TAO per alpha
+  moving_price_tao: number; // TAO per alpha: the gamma mark, min(gamma price, pool price)
   tao_usd: number;
 }
 
@@ -78,7 +79,7 @@ export interface Standing {
 
 export interface WeightRow {
   hotkey: string;
-  role: "contract" | "expense" | "treasury";
+  role: "contract" | "open" | "expense" | "treasury";
   owed_usd: number;
   frac: number;
   u16: number;
@@ -176,21 +177,25 @@ export function splitDelivery(hotkey: string, claims: Claim[], lastObligationId 
 /**
  * Miner incentive per UID, in the units of `emission`.
  *
- * The chain's per-UID emission is incentive plus validator dividends. A UID without a
- * validator permit earns no dividends, so its emission is its incentive exactly. A UID
- * with a permit is not measured by subtraction (the dividend records don't cover every
- * kind of dividend); it gets its part of the chain's incentive vector, scaled from the
- * UIDs measured directly.
+ * The chain's per-UID emission is incentive plus validator dividends. Under Null consensus
+ * every UID with stake earns dividends, permit or not, so a UID with no part of the chain's
+ * incentive vector has no incentive: whatever it was emitted is dividends (on netuid 135 an
+ * outside root validator's UID is paid this way). A UID that has incentive and no permit is
+ * measured directly from its emission. A UID with a permit is not measured by subtraction
+ * (the dividend records don't cover every kind of dividend); it gets its part of the
+ * incentive vector, scaled from the UIDs measured directly.
  */
 export function minerIncentive(emission: number[], permit: boolean[], incentiveShare: number[]): number[] {
   let measured = 0, measuredShare = 0;
+  const shareOf = (uid: number) => incentiveShare[uid] ?? 0;
   emission.forEach((e, uid) => {
-    if (!permit[uid]) { measured += e; measuredShare += incentiveShare[uid] ?? 0; }
+    if (!permit[uid] && shareOf(uid) > 0) { measured += e; measuredShare += shareOf(uid); }
   });
   return emission.map((e, uid) => {
+    const share = shareOf(uid);
+    if (share <= 0) return 0;
     if (!permit[uid]) return e;
-    const share = incentiveShare[uid] ?? 0;
-    return share > 0 && measuredShare > 0 ? (measured * share) / measuredShare : 0;
+    return measuredShare > 0 ? (measured * share) / measuredShare : 0;
   });
 }
 
@@ -202,6 +207,8 @@ export function computeWeights(args: {
   treasuryHotkey: string;
   nowMs: number;
   catchupDays: number;
+  /** Open-tier hotkeys and what each is owed; paid after contracts, before expenses. */
+  open?: Array<{ hotkey: string; owed: number }>;
 }): { rows: WeightRow[]; budget_usd_day: number } {
   const { obligations, payees, delivered, inputs, treasuryHotkey, nowMs, catchupDays } = args;
   const { claims } = standing(obligations, payees, delivered, nowMs);
@@ -217,8 +224,13 @@ export function computeWeights(args: {
     return [...by].map(([hotkey, owed]) => ({ hotkey, owed, frac: budget > 0 ? owed / catchupDays / budget : 0 }));
   };
 
-  const tiers: Array<{ kind: Kind; rows: ReturnType<typeof want> }> = [
+  const open = (args.open ?? [])
+    .filter((o) => o.hotkey !== treasuryHotkey && o.owed > 0)
+    .map((o) => ({ hotkey: o.hotkey, owed: o.owed, frac: budget > 0 ? o.owed / catchupDays / budget : 0 }));
+  // Each tier is scaled to what the tiers before it left.
+  const tiers: Array<{ kind: WeightRow["role"]; rows: ReturnType<typeof want> }> = [
     { kind: "contract", rows: want("contract") },
+    { kind: "open", rows: open },
     { kind: "expense", rows: want("expense") },
   ];
 
@@ -248,6 +260,30 @@ export function computeWeights(args: {
     u16: U16_MAX - used,
   });
   return { rows: rows.filter((r) => r.u16 > 0), budget_usd_day: budget };
+}
+
+/** End date of a term given in days. */
+export function addDays(date: string, days: number): string {
+  const d = new Date(date + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** End date of a contract: start + its term, which is in days or in whole months. */
+export function termEnd(start: string, t: { term_months?: number | null; term_days?: number | null }): string {
+  return t.term_days ? addDays(start, t.term_days) : addMonths(start, Number(t.term_months));
+}
+
+/** A contract term: exactly one of term_days (1-3660) or term_months (1-120). */
+export function parseTerm(b: { term_months?: unknown; term_days?: unknown }): { term_months: number | null; term_days: number | null } | string {
+  const has = (v: unknown) => v != null && v !== "";
+  if (has(b.term_days) === has(b.term_months)) return "give the term as term_days or term_months (one of them)";
+  if (has(b.term_days)) {
+    const d = Number(b.term_days);
+    return Number.isInteger(d) && d > 0 && d <= 3660 ? { term_months: null, term_days: d } : "term_days must be a whole number from 1 to 3660";
+  }
+  const m = Number(b.term_months);
+  return Number.isInteger(m) && m > 0 && m <= 120 ? { term_months: m, term_days: null } : "term_months must be a whole number from 1 to 120";
 }
 
 /** End date of a term: start + months, same day of month (clamped). */

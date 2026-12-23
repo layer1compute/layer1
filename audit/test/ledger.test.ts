@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accrued, addMonths, computeWeights, minerIncentive, MONTH_DAYS, splitDelivery, standing, U16_MAX, type Delivered, type Obligation, type Payee } from "../src/ledger";
+import { accrued, addDays, addMonths, parseTerm, termEnd, computeWeights, minerIncentive, MONTH_DAYS, splitDelivery, standing, U16_MAX, type Delivered, type Obligation, type Payee } from "../src/ledger";
 
 const T = "5Treasury";
 const E = "5Expense";
@@ -45,6 +45,16 @@ describe("stages", () => {
   it("adds months to a term", () => {
     expect(addMonths("2026-12-18", 36)).toBe("2029-12-18");
     expect(addMonths("2027-01-31", 1)).toBe("2027-02-28");
+    expect(addDays("2026-12-07", 14)).toBe("2026-12-21");
+    expect(addDays("2026-12-25", 10)).toBe("2027-01-04");
+    expect(termEnd("2026-12-07", { term_days: 14, term_months: null })).toBe("2026-12-21");
+    expect(termEnd("2026-12-18", { term_days: null, term_months: 36 })).toBe("2029-12-18");
+    expect(parseTerm({ term_days: 14 })).toEqual({ term_months: null, term_days: 14 });
+    expect(parseTerm({ term_months: "36" })).toEqual({ term_months: 36, term_days: null });
+    expect(typeof parseTerm({})).toBe("string");
+    expect(typeof parseTerm({ term_days: 14, term_months: 1 })).toBe("string");
+    expect(typeof parseTerm({ term_days: 0 })).toBe("string");
+    expect(typeof parseTerm({ term_days: 1.5 })).toBe("string");
   });
 });
 
@@ -178,6 +188,12 @@ describe("minerIncentive", () => {
     // SN133 on 2026-12-07: UIDs 0 and 1 are validators paid dividends only; UID 2 earned all the incentive.
     const inc = minerIncentive([110.5251, 34.5553, 145.0804], [true, true, false], [0, 0, 65535]);
     expect(inc).toEqual([0, 0, 145.0804]);
+  });
+  it("does not count dividends paid to a staked UID without a permit", () => {
+    // Netuid 135 on 2026-12-08 (Null consensus): UID 1 is an outside root validator with no permit
+    // and no incentive, paid 27.57 alpha of dividends; UIDs 2 and 4 earned the incentive.
+    const inc = minerIncentive([119.98, 27.57, 132.9, 0, 14.75, 0], [true, false, false, false, false, false], [0, 0, 58996, 0, 6537, 0]);
+    expect(inc).toEqual([0, 0, 132.9, 0, 14.75, 0]);
   });
   it("gives a UID that both validates and mines its part of the incentive vector", () => {
     // UID 0 holds a permit and 25% of incentive; UID 1 (no permit) was paid 90 for its 75%.

@@ -1,61 +1,52 @@
 # Layer 1
 
-Layer 1 is a Bittensor subnet for physical infrastructure. It creates GPU capacity by incentivizing participants to own and operate GPU assets for the subnet, and it offtakes that capacity for the network.
+Layer 1 is Bittensor subnet 135, a subnet for physical GPU infrastructure. It pays participants in SN135 alpha to own and operate GPU capacity for the subnet, and every obligation it pays is kept in a public ledger. This repository explains how to audit that ledger and how to add an 8x B300 node to the subnet.
 
-Website and public ledger: https://layer1compute.com
+Website: https://layer1compute.com · Ledger: https://layer1compute.com/ledger
 
-## How to take part
+## How value flows
 
-Nobody outside the Layer 1 team runs this code. There is no miner program and no validator software to install. The code is published so the ledger and the weights can be checked against https://layer1compute.com/ledger.
+1. Each epoch the chain emits alpha to subnet 135's miners.
+2. One validator, Layer 1's, sets the weights (Null consensus). About once an hour it weights each hotkey to repay what it is owed in USD, over about a day, in this order:
+   1. **Contracts**: GPU owners and operators under contract.
+   2. **Node providers**: anyone with an 8x B300 node, paid $5 per GPU-hour.
+   3. **Expenses**: Layer 1's operating costs.
+   4. **Remainder**: weighted to the owner UID (UID 0). The chain burns it.
+3. Each epoch the validator records the alpha each hotkey received, values it at the gamma mark times the chain's TAO/USD price, and subtracts it from what that hotkey is owed.
+4. Gamma purchases on the subnet and all burns are recorded in the same ledger.
 
-### GPU owners and operators (miners)
+[AUDIT.md](AUDIT.md) gives the exact rules and how to check each step against the chain.
 
-Participants are paid under a contract, not for running software.
+## Taking part
 
-1. Contact the team in the Layer 1 channel in the Bittensor Discord. It helps to say which hardware is of interest (B300 server or GB300 NVL72), whether you have colocation or want the managed service, and the contract length you have in mind.
-2. Terms are agreed per contract: hardware, rate, length, SLA and collateral.
-3. The contract names the hotkeys it pays, and the participant registers them on the subnet.
-4. Once the contract is active, the validator's weights pay what it is owed out of miner emission, and every payment appears on the public ledger.
+| Who | How |
+|---|---|
+| **Node providers** | Anyone with an 8x NVIDIA B300 node can add it, with no contract, and be paid $5 per GPU-hour ($40 an hour per node) after a 6-hour ramp. Register a hotkey on subnet 135, claim the node with one command, and add Layer 1's SSH key. Layer 1 validates the node, then puts it to use. Pay is live and runs through the validator's weights. Guide: [providers/PROVIDERS.md](providers/PROVIDERS.md). |
+| **GPU owners and operators under contract** | Larger deployments are paid under a contract. Contact the team in the Layer 1 channel of the Bittensor Discord (https://discord.gg/bittensor). |
+| **Stakers and validators** | Stake alpha to any registered hotkey on subnet 135. Validators other than Layer 1's set no weights and earn dividends in proportion to stake. |
 
-Registering a hotkey without a contract earns no miner emission.
+Registering a hotkey without a contract or a node earns no miner emission.
 
-### Validators
+## Public data
 
-Layer 1 uses Null consensus. One validator, the subnet owner's, sets weights. Every other validator earns dividends in proportion to stake and sets no weights.
+| Endpoint | What it gives |
+|---|---|
+| `GET https://layer1compute.com/api/ledger` | Obligations, what each hotkey received, the current weights, gamma purchases, burns, epoch readings and the validator log |
+| `GET https://layer1compute.com/api/open/status?hotkey=<ss58>` | A node provider's nodes, uptime, and earned, paid, owed and forfeited pay (omit `hotkey` for all providers) |
+| `https://layer1compute.com/ledger` | The ledger as a page |
+| `https://layer1compute.com/llms.txt` | Background on Layer 1 for agents |
 
-- Root validators with auto-parenting on need to do nothing.
-- Any other validator registers a hotkey on the subnet and holds or attracts alpha stake.
-
-### Stakers
-
-Stake alpha to any registered hotkey. Dividends are paid in proportion to stake.
-
-## How the ledger works
-
-Every obligation is a USD amount owed to a hotkey.
-
-- A contract accrues its monthly amount daily over its term, once it is active. It is paid to one or more hotkeys, each with a share of the contract.
-- An expense is owed in full from its date and is paid to the expense hotkey.
-- Each epoch the validator records the alpha each hotkey received, values it at the subnet's moving price times the chain's TAO/USD oracle, and credits it to a contract or expense.
-- Owed = accrued − paid, tracked per contract. Changing a contract's payout hotkeys does not change what the contract has been paid. Weights repay what is owed out of miner emission, contracts before expenses. The treasury hotkey receives the remainder.
-
-Contracts move through four stages: sourcing → signed → active → complete. Only active and complete contracts accrue.
-
-Everything the ledger holds is public at `GET /api/ledger` and shown at https://layer1compute.com/ledger.
-
-## What is in this repository
+## Repository
 
 | Path | What it is |
 |---|---|
-| `subnet/worker/` | The Cloudflare Worker that runs the subnet: the validator, the ledger database and API, and the website. |
-| `subnet/worker/src/validator.ts` | The validator. It runs every 5 minutes, records each epoch, and sets weights. |
-| `subnet/worker/src/ledger.ts` | The ledger math: what each hotkey is owed and the weights that repay it. |
-| `subnet/worker/migrations/` | The D1 (SQLite) schema. |
-| `subnet/worker/pages/` | The ledger page served at `/ledger`. |
-| `subnet/admin.mjs` | Command-line tool the subnet operator uses to record contracts, expenses, gamma purchases and burns. |
-| `site/` | Source of the landing page. |
-| `visuals/` | Illustrations and brand files used by the site. |
+| [AUDIT.md](AUDIT.md) | How to audit the ledger end to end: endpoints, rules, chain checks |
+| [providers/PROVIDERS.md](providers/PROVIDERS.md) | How to add an 8x B300 node, how pay works, how to track it |
+| [providers/l1-open.py](providers/l1-open.py) | Claim, leave and status script for node providers |
+| [audit/verify.mjs](audit/verify.mjs) | Recomputes the live ledger and weights and flags mismatches (`node audit/verify.mjs`) |
+| [audit/src/ledger.ts](audit/src/ledger.ts) | The validator's ledger and weight math, with tests (`cd audit && npm install && npm test`) |
+| [AGENTS.md](AGENTS.md) | A compact version of this repository for AI agents |
 
 ## Contact
 
-The Layer 1 channel in the Bittensor Discord.
+The Layer 1 channel in the Bittensor Discord. X: https://x.com/layer1compute
