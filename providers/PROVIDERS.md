@@ -5,7 +5,7 @@ Layer 1 (Bittensor subnet 135) pays SN135 alpha to anyone who provides an 8x NVI
 ## What you earn
 
 - **$5 per B300 GPU-hour, so $40 an hour for an 8x B300 node** at the full rate.
-- The rate ramps up with continuous uptime: nothing in the first hour, then about 7%, 19%, 35%, 54% and 76% of the rate in hours 2 to 6, and the full rate from 6 hours on.
+- The rate ramps up linearly with continuous uptime: nothing in the first hour, then 17%, 33%, 50%, 67% and 83% of the rate in hours 2 to 6, and the full rate from 6 hours on, for as long as the node stays up.
 - You are paid as you earn, through the validator's weights. Dollars are converted to SN135 alpha at the subnet's gamma mark (the lower of the gamma price and the pool price) times the chain's TAO/USD price.
 - If the node goes offline or fails validation, the ramp starts again from zero when it comes back. You keep everything already earned.
 
@@ -15,7 +15,7 @@ Pay is counted in 60-minute periods, which are UTC clock hours (00:00 to 01:00, 
 
 ```
 usd = ok x GPUs x $5 x 1 hour x w(t)
-w(t) = min(1, (t / 6)^1.5)
+w(t) = min(1, t / 6)
 ```
 
 - `ok` is the share of the period's checks that the node passed (validated and untouched). A missed check counts as failed.
@@ -70,7 +70,8 @@ If Layer 1 can't reach the node within 1 hour of the claim, the claim lapses and
 
 The number of nodes Layer 1 accepts at once is limited. It is `slots` in `/api/open/status`: `total`, `used` (nodes live now) and `open`. A slot is taken when a node is accepted and starts earning, not when it is claimed.
 
-- While a slot is open, anyone can claim, and several nodes may be set up at the same time.
+- While a slot is open, anyone can claim, and several nodes may be set up at the same time: up to twice the number of open slots.
+- Each hotkey can have one node being set up at a time. Claim the next one once it is live or removed.
 - The first node to be accepted takes the slot. The other nodes being set up are then removed. Claim again when a slot opens.
 - While every slot is taken, new claims are refused.
 - A slot opens again when its node goes offline, fails, is removed or leaves. That node competes for the slot again like any other when it comes back.
@@ -84,6 +85,16 @@ Once the node is added, **do not log in, change, or inspect anything on it.** La
 - looking at, or interfering with, the workloads that run on it.
 
 The node is then failed and **everything not yet paid to the hotkey is forfeited**.
+
+Layer 1 also reviews every node, when it is added and regularly after. From the claim on, Layer 1 has full control
+of the machine: it may change its setup to make onboarding work (packages, storage, services), and it closes other
+ways in, such as extra keys or accounts. A review can:
+
+- **fail** the node, with the same forfeit, when it finds bad faith: access by anyone but Layer 1, hardware that is
+  not what was claimed, or software that should not be there (a miner, a tunnel, a backdoor);
+- **remove** the node, with no penalty, when it cannot be used and cannot be fixed.
+
+Either way the reason is shown in `/api/open/status`.
 
 An outage that does not reboot the machine, such as a network loss, only pauses pay: checks fail while it lasts, and a whole failed period is a break. A reboot or a replaced machine counts as a break, not tampering, only if a check saw the node offline first. A power loss that reboots the machine between two checks is therefore a hard fail. If the node comes back as a different machine, claim it again. A node unreachable for 6 hours is removed.
 
@@ -129,7 +140,7 @@ This prints the JSON from `https://layer1compute.com/api/open/status?hotkey=<hot
 | `onboarding` | Layer 1 is validating the node. A live node returns here after a break, then goes live again with a new run. |
 | `live` | Validated and in use. It earns pay. Its GPU IDs are registered to it, so no other node with the same GPUs can go live while it is live. |
 | `removed` | Out, with everything earned kept: you left, the claim lapsed, the node was unreachable for 6 hours, the hardware was not 8x B300, or the GPUs came back under a new claim. |
-| `failed` | Hard fail for tampering. Unpaid pay is forfeited. |
+| `failed` | Hard fail for tampering or bad faith found in a review. Unpaid pay is forfeited. |
 
 ### In the public ledger
 
